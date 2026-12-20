@@ -126,6 +126,15 @@ def _stat(rl, key, want, timeout=5.0):
     return rl.stats[key]
 
 
+def _cached(path, timeout=5.0):
+    """Wait for a cache entry: the relay renames it into place after the
+    client has received the whole body."""
+    deadline = time.monotonic() + timeout
+    while not path.is_file() and time.monotonic() < deadline:
+        time.sleep(0.01)
+    return path.read_bytes()
+
+
 def _get(rl, target, method="GET", headers=None):
     conn = http.client.HTTPConnection("127.0.0.1", rl.server_address[1], timeout=10)
     conn.request(method, target, headers=headers or {})
@@ -141,7 +150,7 @@ def test_pool_files_are_relayed_and_cached(servers):
     status, body = _get(rl, url)
     assert status == 200 and body == b"D" * 600_000
     cached = cache / "debian/pool/main/h/hello/hello_1_amd64.deb"
-    assert cached.read_bytes() == body
+    assert _cached(cached) == body
     assert not list(cached.parent.glob(".part-*"))
     # Served from the cache once the upstream no longer has it.
     _Upstream.files.clear()
@@ -157,7 +166,7 @@ def test_percent_encoded_names_are_forwarded_as_sent_and_cached_decoded(servers)
     status, body = _get(rl, url)
     assert status == 200 and body == b"L" * 1000
     cached = cache / "debian/pool/main/g/glibc/libc6_2.41-12+deb13u6_amd64.deb"
-    assert cached.read_bytes() == body
+    assert _cached(cached) == body
     # The plain spelling is served from the same cache entry.
     _Upstream.files.clear()
     status, body2 = _get(rl, "http://deb.debian.org/debian/pool/main/g/glibc/libc6_2.41-12+deb13u6_amd64.deb")
