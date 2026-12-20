@@ -14,8 +14,14 @@ updates_render() {
     cfg_true UPDATES_AUTO_REBOOT && reboot=true
     cat <<EOF
 // Managed by debian-server-installer (updates module).
-// Debian's 50unattended-upgrades limits origins to Debian-Security by default;
-// this file does not add any origin and never enables release upgrades.
+// Security updates only. Debian's own 50unattended-upgrades also allows the
+// main archive of the release (point-release updates); this file replaces
+// that list. Matching is by codename, so a release upgrade never happens.
+#clear Unattended-Upgrade::Origins-Pattern;
+Unattended-Upgrade::Origins-Pattern {
+    "origin=Debian,codename=\${distro_codename},label=Debian-Security";
+    "origin=Debian,codename=\${distro_codename}-security,label=Debian-Security";
+};
 APT::Periodic::Update-Package-Lists "$periodic";
 APT::Periodic::Unattended-Upgrade "$periodic";
 Unattended-Upgrade::Automatic-Reboot "$reboot";
@@ -58,6 +64,16 @@ module_verify() {
         if [[ $val == "$want" ]]; then log_ok "APT::Periodic::Unattended-Upgrade=$val"; else
             log_error "APT::Periodic::Unattended-Upgrade is '$val', expected $want (another apt.conf.d file may override)"
             return 1
+        fi
+        if [[ $want == 1 ]]; then
+            local extra
+            extra=$(apt-config dump 2>/dev/null | sed -n 's/^Unattended-Upgrade::Origins-Pattern:: "\(.*\)";$/\1/p' |
+                grep -v 'label=Debian-Security$' || true)
+            if [[ -n $extra ]]; then
+                log_error "unattended-upgrades also allows non-security origins: $(paste -sd' ' - <<<"$extra")"
+                return 1
+            fi
+            log_ok "unattended-upgrades limited to Debian-Security origins"
         fi
     fi
     return 0

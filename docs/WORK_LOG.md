@@ -580,3 +580,19 @@ code. pytest 125 passed.
   A first draft of TEST_RESULTS claimed that every audit fix had a test
   verified against the old code; that was not true for bugs 20, 22, 23,
   24 and 26, and the text now says per bug what was verified.
+
+## 2026-12-20 20:55 — audit round 2: updates module
+
+**Bug 32:** `52dsi-unattended-upgrades` said "Debian's 50unattended-upgrades
+limits origins to Debian-Security by default". Checked against the real
+package (unattended-upgrades 2.12 from trixie, fetched from deb.debian.org
+and unpacked, not installed): its `Origins-Pattern` also contains
+`origin=Debian,codename=${distro_codename},label=Debian`, i.e. point-release
+updates from the main archive. Not a release upgrade (codename matching),
+but not "security only" as the module and docs promise. The DSI file now
+uses `#clear Unattended-Upgrade::Origins-Pattern;` and sets the two
+Debian-Security origins. `apt-config dump` with both files confirms two
+origins remain (Debian's file alone gives three); kernel blacklist
+unchanged. `dsi verify` reports any other origin. New
+`tests/unit/updates.bats` runs the real `apt-config`; the first test fails
+on the previous module.

@@ -143,3 +143,8 @@ Bugs found by the test tiers before the first release candidate:
     start-up repair cannot see it, and a write error stopped the logger.
     Writes now complete or are cut back to the last whole line, a failed
     minute is logged and skipped, and fields are CSV-quoted (audit).
+32. The updates module promised security updates only, but Debian 13's
+    default `50unattended-upgrades` also allows the release's main archive
+    (point-release updates), and DSI's file only commented on it. The list
+    is now replaced by the Debian-Security origins, checked with the real
+    `apt-config` parser, and `dsi verify` reports extra origins (audit).

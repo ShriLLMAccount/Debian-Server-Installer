@@ -89,6 +89,12 @@ e.g. Docker's, are left alone; there is no `flush ruleset`).
 Unattended Debian **security** updates only; no release upgrades; kernel
 packages excluded by default; no automatic reboot by default.
 
+Debian's own `50unattended-upgrades` also allows the release's main archive,
+so point-release updates would be installed automatically. DSI's file
+replaces that list (`#clear`) with the two Debian-Security origins; point
+releases are installed by hand (`apt update && apt upgrade`). `dsi verify`
+reports any other origin that another `apt.conf.d` file adds back.
+
 - Manages: `/etc/apt/apt.conf.d/52dsi-unattended-upgrades`; enables the APT
   daily timers.
 - Keys: `UPDATES_UNATTENDED_SECURITY`, `UPDATES_EXCLUDE_KERNEL`,
