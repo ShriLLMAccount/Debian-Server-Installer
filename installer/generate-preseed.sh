@@ -182,6 +182,11 @@ EOF
     printf '\n### Packages: minimal system + SSH server, no desktop\n'
     d "apt-setup/non-free-firmware boolean true"
     d "apt-setup/disable-cdrom-entries boolean true"
+    # "Scan extra installation media?" is asked at high priority; a netinst
+    # installation never needs a second disc.
+    d "apt-setup/cdrom/set-first boolean false"
+    d "apt-setup/cdrom/set-next boolean false"
+    d "apt-setup/cdrom/set-failed boolean false"
     if cfg_true INSTALL_SECURITY_UPDATES; then
         d "apt-setup/services-select multiselect security, updates"
         d "pkgsel/upgrade select safe-upgrade"

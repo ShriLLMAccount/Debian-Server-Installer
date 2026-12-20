@@ -9,8 +9,8 @@
 #     work directory. No host block device is ever passed to QEMU.
 #   * The test medium is built with --mode vm-test-destructive; its guard
 #     (installer/d-i/dsi-vm-guard.sh) aborts unless the machine is a QEMU/KVM
-#     guest whose virtio disk has the serial DSI-DISPOSABLE-TEST-DISK, which
-#     this script sets on the disposable disk.
+#     guest whose virtio disk has the serial DSI_VM_DISK_SERIAL from
+#     installer/lib.sh, which this script sets on the disposable disk.
 #   * Credentials are generated per run (ed25519 key, random sudo password)
 #     in the work directory and deleted at the end unless --keep is given.
 #   * Network: QEMU user-mode networking. The guest reaches Debian through
@@ -24,6 +24,12 @@
 set -Eeuo pipefail
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
 export LC_ALL=C
+# The disposable-disk serial the installer guard expects (one definition).
+VM_DISK_SERIAL=$(sed -n 's/^DSI_VM_DISK_SERIAL=\([A-Za-z0-9-]*\)$/\1/p' "$REPO/installer/lib.sh")
+if [[ -z $VM_DISK_SERIAL || ${#VM_DISK_SERIAL} -gt 20 ]]; then
+    echo "run-vm-tests: DSI_VM_DISK_SERIAL in installer/lib.sh must be 1-20 characters (virtio-blk limit)" >&2
+    exit 2
+fi
 
 usage() {
     cat <<EOF
@@ -184,7 +190,7 @@ qemu_base() { # qemu_base FIRMWARE DIR SSHPORT
         -display none -serial "file:$dir/serial-$STAGE.log"
         -monitor "unix:$dir/monitor-$STAGE.sock,server=on,wait=off"
         -drive "file=$dir/disk.qcow2,format=qcow2,if=none,id=hd0,cache=unsafe"
-        -device "virtio-blk-pci,drive=hd0,serial=DSI-DISPOSABLE-TEST-DISK,bootindex=2"
+        -device "virtio-blk-pci,drive=hd0,serial=$VM_DISK_SERIAL,bootindex=2"
         -netdev "user,id=n0,hostfwd=tcp:127.0.0.1:$port-:22"
         -device virtio-net-pci,netdev=n0 -device virtio-rng-pci)
     if [[ $fw == uefi ]]; then

@@ -22,8 +22,11 @@ source "$DSI_HOME/lib/load.sh"
 
 INSTALL_MODES="interactive vm-test-destructive"
 # Disk serial the VM test harness gives its disposable disk. The installer
-# guard refuses to partition any disk without it.
-DSI_VM_DISK_SERIAL=DSI-DISPOSABLE-TEST-DISK
+# guard refuses to partition any disk without it. virtio-blk carries at most
+# 20 bytes of serial (VIRTIO_BLK_ID_BYTES) and silently truncates longer ones,
+# so this must stay at 20 characters or fewer (checked by the ISO tests and
+# by tests/virtual-machine/run-vm-tests.sh).
+DSI_VM_DISK_SERIAL=DSI-DISPOSABLE-TEST
 
 # Load the layered configuration for an installation. Profile auto-detection
 # is meaningless on a build host, so a profile must be given (config file,

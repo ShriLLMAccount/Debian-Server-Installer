@@ -13,7 +13,7 @@ service. It is not part of CI (runs take hours without KVM).
 - The medium is built with `--mode vm-test-destructive`, whose guard
   (`installer/d-i/dsi-vm-guard.sh`) aborts the installation unless the
   machine is a QEMU/KVM guest and the target is `/dev/vda` with the serial
-  `DSI-DISPOSABLE-TEST-DISK` (set by the script on the disposable disk), and
+  `DSI-DISPOSABLE-TEST` (set by the script on the disposable disk), and
   refuses any other fixed disk. Never boot VM test media on real hardware.
 - An ed25519 key and a random sudo password are generated per run in the
   work directory and deleted at the end unless `--keep` is given.

@@ -139,15 +139,27 @@ setup() {
     grep -q 'partman-auto/disk string /dev/vda' "$p"
     grep -q 'partman/confirm boolean true' "$p"
     grep -q 'grub-installer/bootdev string /dev/vda' "$p"
+    grep -q 'apt-setup/cdrom/set-first boolean false' "$p"
     grep -q 'debian-installer/exit/poweroff boolean true' "$p"
     grep -qx 'mode=vm-test-destructive' "$D/dsi-vm-test.iso.BUILD-INFO"
 }
 
 @test "vm-test guard has the disposable serial substituted" {
     g=$D/dsi-vm-test-initrd/dsi-vm-guard.sh
-    grep -q 'SERIAL_WANTED="DSI-DISPOSABLE-TEST-DISK"' "$g"
+    grep -q 'SERIAL_WANTED="DSI-DISPOSABLE-TEST"' "$g"
     refute_grep '@DSI_VM_DISK_SERIAL@' "$g"
     sh -n "$g"
+}
+
+@test "disposable serial fits virtio-blk's 20-byte serial field" {
+    # Found by a real Debian VM run: virtio-blk truncates serials to 20 bytes,
+    # so a longer constant can never match inside the guest.
+    serial=$(sed -n 's/^DSI_VM_DISK_SERIAL=//p' "$REPO/installer/lib.sh")
+    [[ -n $serial && ${#serial} -le 20 ]]
+    [[ $serial =~ ^[A-Za-z0-9-]+$ ]]
+    # The harness takes the serial from installer/lib.sh, not a copy.
+    grep -q 'serial=$VM_DISK_SERIAL' "$REPO/tests/virtual-machine/run-vm-tests.sh"
+    refute_grep 'DSI-DISPOSABLE-TEST' "$REPO/tests/virtual-machine/run-vm-tests.sh"
 }
 
 @test "vm-test menus boot automatically on the serial console" {
@@ -269,7 +281,7 @@ guard_root() {
     echo "$vendor" >"$r/sys/class/dmi/id/sys_vendor"
     echo "$product" >"$r/sys/class/dmi/id/product_name"
     printf 'flags\t\t: fpu vme hypervisor\n' >"$r/proc/cpuinfo"
-    echo DSI-DISPOSABLE-TEST-DISK >"$r/sys/block/vda/serial"
+    echo DSI-DISPOSABLE-TEST >"$r/sys/block/vda/serial"
     : >"$r/dev/vda"
     echo "$r"
 }

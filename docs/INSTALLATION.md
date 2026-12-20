@@ -127,7 +127,7 @@ that **does** pre-confirm partitioning, for unattended tests in QEMU. Its
 file name must contain `vm-test`, it requires `--authorized-keys`, and the
 installer refuses to continue unless (1) DMI reports a QEMU/KVM machine,
 (2) the CPU reports a hypervisor, (3) `/dev/vda` exists with the serial
-`DSI-DISPOSABLE-TEST-DISK`, and (4) no non-removable SATA/NVMe/MMC disk is
+`DSI-DISPOSABLE-TEST`, and (4) no non-removable SATA/NVMe/MMC disk is
 present. `write-usb.sh` refuses to write such an image. See
 `tests/virtual-machine/README.md`.
 
