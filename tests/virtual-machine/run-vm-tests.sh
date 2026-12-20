@@ -213,13 +213,27 @@ s.close()
 PY
 }
 
-# installer_waiting SERIAL_LOG -> 0 if the installer has shown a newt dialog
-# and printed nothing for 5 minutes.
+# installer_progress SERIAL_LOG -> amount of installer output, ignoring
+# escape sequences and the status line that d-i's screen session redraws
+# every minute (its clock would otherwise look like progress).
+installer_progress() {
+    sed 's/\x1b\[[0-9;?]*[A-Za-z]//g; s/\x1b[()][0B]//g' "$1" | tr -d '\r' |
+        sed -E 's/\[[^][]*\(1\*installer\)[^]]*\]\[[^]]*[0-9]{1,2}:[0-9]{2} *\]//g' | wc -c
+}
+
+# installer_waiting SERIAL_LOG -> 0 if the installer shows a newt dialog and
+# has printed nothing else for 5 minutes. State between calls: _IW_SIZE and
+# _IW_SINCE (reset by run_until).
+_IW_SIZE=-1 _IW_SINCE=0
 installer_waiting() {
-    local f=$1 age
+    local f=$1 size
     [[ -f $f ]] || return 1
-    age=$(($(date +%s) - $(stat -c %Y "$f")))
-    ((age >= 300)) && tail -c 4000 "$f" | grep -q '<Tab> moves'
+    size=$(installer_progress "$f")
+    if [[ $size != "$_IW_SIZE" ]]; then
+        _IW_SIZE=$size _IW_SINCE=$SECONDS
+        return 1
+    fi
+    ((SECONDS - _IW_SINCE >= 300)) && tail -c 8000 "$f" | grep -q '<Tab> moves'
 }
 
 # dialog_title SERIAL_LOG -> the last "[!!] Title" / "[!] Title" line.
@@ -238,6 +252,7 @@ run_until() {
     pid=$!
     QEMU_PIDS+=("$pid")
     end=$((SECONDS + limit))
+    _IW_SIZE=-1 _IW_SINCE=$SECONDS
     while kill -0 "$pid" 2>/dev/null; do
         # An unattended install that shows a dialog and stays on it is
         # waiting for an answer the preseed did not give: stop early.
