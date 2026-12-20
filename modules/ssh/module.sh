@@ -191,6 +191,14 @@ module_reconcile() {
     is_live_system || return 0
     if _ssh_test_config; then
         svc_daemon_reload
+        # With socket activation, systemd owns the listening socket: the port
+        # from a restored/removed ssh.socket drop-in only applies after the
+        # socket is restarted (as module_apply does).
+        local sock_state
+        sock_state=$(svc_state ssh.socket)
+        if [[ $sock_state == enabled* ]] || svc_is_active ssh.socket; then
+            svc_restart ssh.socket
+        fi
         svc_reload_or_restart ssh.service
     else
         log_error "sshd -t fails after rollback; inspect /etc/ssh/sshd_config.d manually"

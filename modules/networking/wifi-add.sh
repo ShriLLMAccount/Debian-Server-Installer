@@ -40,7 +40,8 @@ printf '\n'
 [[ $pass =~ ^[[:print:]]+$ ]] || die "passphrase must be printable ASCII"
 
 # wpa_passphrase prints a commented plain-text "#psk=" line: strip it.
-block=$(printf '%s\n' "$pass" | wpa_passphrase "$ssid" | grep -v '^[[:space:]]*#psk=')
+block=$(printf '%s\n' "$pass" | wpa_passphrase "$ssid" | grep -v '^[[:space:]]*#psk=') ||
+    die "wpa_passphrase could not derive a key for this SSID and passphrase"
 unset pass pass2
 grep -q '^[[:space:]]*psk=[0-9a-f]\{64\}$' <<<"$block" || die "could not derive the PSK" # dsi-secret-scan: allow (validates a derived hash)
 

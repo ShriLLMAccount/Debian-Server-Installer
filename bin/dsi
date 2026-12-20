@@ -192,12 +192,19 @@ check_supported_os() {
 }
 
 # ---------------------------------------------------------------- lock ----
+# dsi_lock [WAIT_SECONDS] — take the global lock; fail at once, or after
+# waiting up to WAIT_SECONDS for another dsi process to finish.
 dsi_lock() {
-    local dir
+    local dir wait=${1:-0}
     if is_live_system; then dir=/run/dsi; else dir=$DSI_STATE_DIR; fi
     mkdir -p "$dir"
     exec {DSI_LOCK_FD}>"$dir/dsi.lock"
-    if ! flock -n "$DSI_LOCK_FD"; then
+    if ((wait > 0)); then
+        flock -n "$DSI_LOCK_FD" || {
+            log_info "waiting up to ${wait}s for another dsi process to finish"
+            flock -w "$wait" "$DSI_LOCK_FD"
+        } || die "another dsi process is still running after ${wait}s (lock $dir/dsi.lock)"
+    elif ! flock -n "$DSI_LOCK_FD"; then
         die "another dsi process is running (lock $dir/dsi.lock)"
     fi
 }
@@ -514,7 +521,22 @@ cmd_rollback() {
     fi
     load_configuration 0 || log_warn "configuration has errors; rollback continues using journalled state"
     require_root
-    is_dry_run || dsi_lock
+    if ((if_unconfirmed == 1)); then
+        # Automatic revert: wait for a concurrent dsi process (including a
+        # `dsi confirm` in progress) rather than giving up, then decide on
+        # the state found under the lock.
+        is_dry_run || dsi_lock 600
+        if [[ -e $DSI_STATE_DIR/runs/$run/confirmed ]]; then
+            log_info "run $run was confirmed; nothing to revert"
+            return 0
+        fi
+        if [[ $(cat "$DSI_STATE_DIR/runs/$run/status" 2>/dev/null) == rolled-back ]]; then
+            log_info "run $run was already rolled back; nothing to revert"
+            return 0
+        fi
+    else
+        is_dry_run || dsi_lock
+    fi
     if ((if_unconfirmed == 0)) && ! confirm "Revert changes from run $run${filter:+ (modules $filter)}?"; then
         die "aborted"
     fi
@@ -546,14 +568,24 @@ cmd_remove() {
 
 cmd_confirm() {
     require_root
+    # Serialise with an automatic revert that may be starting at this moment:
+    # wait for it to finish instead of stopping it half-way through.
+    dsi_lock 120
     local id st found=0 unit
     while read -r id st; do
         [[ -e $DSI_STATE_DIR/runs/$id/revert-scheduled ]] || continue
         [[ -e $DSI_STATE_DIR/runs/$id/confirmed ]] && continue
+        if [[ $st == rolled-back ]]; then
+            log_warn "run $id was already reverted before this confirmation; apply it again if you still want the change"
+            : >"$DSI_STATE_DIR/runs/$id/confirmed" # report this only once
+            continue
+        fi
         found=1
         : >"$DSI_STATE_DIR/runs/$id/confirmed"
         unit=$(cat "$DSI_STATE_DIR/runs/$id/revert-scheduled")
         if systemd_running && [[ $unit =~ ^dsi-revert-[A-Za-z0-9-]+$ ]]; then
+            # Safe while we hold the lock: a revert service that has already
+            # started is still waiting for the lock and has changed nothing.
             systemctl stop "$unit.timer" "$unit.service" 2>/dev/null || true
         fi
         log_ok "confirmed run $id; automatic revert cancelled"

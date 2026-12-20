@@ -169,3 +169,67 @@ dsi() { "$H/bin/dsi" --root "$R" --yes "$@"; }
     run find "$BATS_TEST_TMPDIR" -maxdepth 1 -name 'dsi.*'
     [[ -z $output ]]
 }
+
+# A run awaiting confirmation, as an apply over SSH would leave it.
+pending_run() {
+    dsi apply base >/dev/null
+    id=$(ls "$R/var/lib/dsi/runs" | tail -n1)
+    echo dsi-revert-test >"$R/var/lib/dsi/runs/$id/revert-scheduled"
+}
+
+hold_lock() {
+    mkdir -p "$R/var/lib/dsi"
+    exec {lockfd}>"$R/var/lib/dsi/dsi.lock"
+    flock -n "$lockfd"
+}
+
+@test "automatic revert waits for the lock and honours a confirmation made meanwhile" {
+    pending_run
+    hold_lock
+    dsi rollback --run "$id" --module base --if-unconfirmed >"$BATS_TEST_TMPDIR/out" 2>&1 {lockfd}>&- &
+    pid=$!
+    sleep 1
+    kill -0 "$pid" # still waiting for the lock
+    [[ $(cat "$R/etc/fake-base") == "managed by dsi" ]]
+    : >"$R/var/lib/dsi/runs/$id/confirmed"
+    exec {lockfd}>&-
+    wait "$pid"
+    grep -q "was confirmed; nothing to revert" "$BATS_TEST_TMPDIR/out"
+    [[ $(cat "$R/etc/fake-base") == "managed by dsi" ]]
+}
+
+@test "automatic revert runs once the lock is free when nobody confirmed" {
+    pending_run
+    hold_lock
+    dsi rollback --run "$id" --module base --if-unconfirmed >"$BATS_TEST_TMPDIR/out" 2>&1 {lockfd}>&- &
+    pid=$!
+    sleep 1
+    exec {lockfd}>&-
+    wait "$pid"
+    [[ $(cat "$R/etc/fake-base") == "pristine base" ]]
+    [[ $(cat "$R/var/lib/dsi/runs/$id/status") == rolled-back ]]
+}
+
+@test "dsi confirm waits for a running dsi process instead of interrupting it" {
+    pending_run
+    hold_lock
+    dsi confirm >"$BATS_TEST_TMPDIR/out" 2>&1 {lockfd}>&- &
+    pid=$!
+    sleep 1
+    kill -0 "$pid"
+    [[ ! -e $R/var/lib/dsi/runs/$id/confirmed ]]
+    exec {lockfd}>&-
+    wait "$pid"
+    [[ -e $R/var/lib/dsi/runs/$id/confirmed ]]
+    grep -q "automatic revert cancelled" "$BATS_TEST_TMPDIR/out"
+}
+
+@test "dsi confirm after the automatic revert says it came too late, once" {
+    pending_run
+    dsi rollback --run "$id" --if-unconfirmed >/dev/null
+    run dsi confirm
+    [[ $status == 0 && $output == *"was already reverted before this confirmation"* ]]
+    run dsi confirm
+    [[ $status == 0 && $output == *"nothing awaiting confirmation"* ]]
+    [[ $output != *"already reverted"* ]]
+}
