@@ -86,8 +86,11 @@ from what, and how. Known gaps are in `KNOWN_ISSUES.md`.
   (Tailscale, optional Docker CE) are added only when enabled, with the
   repository key checked against a pinned fingerprint (fails closed) and a
   `Signed-By` keyring. No `curl | sh`.
-- Installer input: the netinst image can be verified with `--sha256sums`
-  and `--signature`/`--keyring` (gpgv).
+- Installer input: `build-iso.sh` refuses an unverified netinst image. It
+  checks it against `--sha256sums` (and with `--signature`/`--keyring`,
+  the signature of that file, with gpgv) unless `--no-verify` is given;
+  `BUILD-INFO` records which (`input_iso_verified`). The media carry a
+  snapshot of the repository's tracked files only.
 - Vendored code: `third_party/macbook-charge-limit` (MIT) pinned to an
   upstream commit with `SHA256SUMS`, checked by CI and again before it is
   compiled on the target; the compiled binary's checksum is recorded.

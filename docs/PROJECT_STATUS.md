@@ -18,7 +18,7 @@ Test tiers (ADR-014): `static`, `unit-mocked`, `container`, `vm-debian`
 | 5 Hardware modules | Done | container (simulated sysfs) | cooling (mbpfan), battery (kernel thresholds; Apple SMC gated, off), gpu (dGPU power-down, off) |
 | 6 RAPL logger, sensors, sysmon, thermal test | Done | unit / container | Simulated sysfs traces; thermal test never runs automatically |
 | 3b Installer media | Done | vm-debian (BIOS install passed; first boot re-test running; UEFI not yet run) | Preseed generator, ISO remaster (verified input, tracked files only), USB writer (refusal paths tested), VM guard, first boot |
-| 7–8 Tests & CI | Mostly done | — | Static, unit (121 bats, 125 pytest), ISO (40), container (11) on GitHub Actions; QEMU harness run manually (no KVM: ~40 min per install) |
-| 9–11 Independent audit & fixes | Round 1 done | — | 31 bugs found and fixed in total (`CHANGELOG.md`). Since the RC build: 12 by audit round 1 and 3 by real VM installs (23, 24, 29); 5 of those 15 are marked Safety/Security. Areas reviewed are listed in `WORK_LOG.md` |
-| 12 Documentation & RC report | Mostly done | — | User guides, recovery, security model, hardware checklist written; RC report pending the VM results |
+| 7–8 Tests & CI | Mostly done | — | Static, unit (128 bats, 128 pytest), ISO (40), container (11) on GitHub Actions; QEMU harness run manually (no KVM: ~40 min per install) |
+| 9–11 Independent audit & fixes | Rounds 1 and 2 done | — | 36 bugs found and fixed in total (`CHANGELOG.md`): 13 by the test tiers before the RC build, 6 by real VM installs, 17 by audit (round 1: 12, round 2: 5); 6 are marked Safety/Security. Areas reviewed are listed in `WORK_LOG.md` |
+| 12 Documentation & RC report | Mostly done | — | User guides, recovery, security model, hardware checklist; `RC_REPORT.md` written, its QEMU section waits for the VM results |
 | Physical hardware validation | Not possible for the agent | — | `HARDWARE_VALIDATION_REQUIRED.md` |

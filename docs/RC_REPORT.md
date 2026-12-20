@@ -1,0 +1,176 @@
+# Release-candidate report — 0.9.0-rc1
+
+_Date: 2026-12-20. Branch `claude/eager-dirac-eq2uvr`. Written by the
+development agent for the repository owner._
+
+**Verdict: release candidate for hardware validation. Not production-ready.**
+Every automated tier passes, and a real Debian 13 installation has run in
+QEMU. Nothing has run on a physical laptop. The decision to rely on DSI for
+a machine should follow the checklist in
+[HARDWARE_VALIDATION_REQUIRED.md](HARDWARE_VALIDATION_REQUIRED.md) on that
+machine, not this report.
+
+Test tiers used below (ADR-014): **static**, **unit** (mocked commands and
+simulated `/sys`), **container** (real Debian 13 userland in Docker, no
+systemd as PID 1), **vm-debian** (real Debian installer and systemd in
+QEMU, emulated CPU, disposable disk), **physical** (not executed).
+
+## 1. What works
+
+| Area | What it does | Highest tier passed |
+|---|---|---|
+| Fresh installation (pathway A) | `installer/build-iso.sh` remasters a verified Debian 13 netinst image with a generated preseed: hostname, admin user, SSH public keys, optional password hash, mirror, partitioning plan, minimal package set, first-boot provisioning. Interactive partitioning by default. | vm-debian (BIOS) |
+| Existing installation (pathway B) | `dsi plan / apply / verify / status / runs / rollback / remove / confirm / configure / detect`; config file or interactive wizard; single modules; dry run; journal and backups per run; idempotent re-runs. | container; vm-debian for apply, verify, revert |
+| Hardware detection | DMI, firmware type, CPU and frequency driver, Turbo interface, RAPL domains, hwmon, Apple SMC fans, batteries and thresholds, AC, GPUs, kernel lockdown; profile chosen by DMI with a generic fallback. | unit, container (simulated machines) |
+| Remote administration | SSH key install, password login off only once a key exists, sshd checked with `sshd -t`; nftables in its own table that always admits SSH; automatic revert of SSH/firewall changes made over SSH unless `dsi confirm`; Tailscale installed only on request and never joined. | vm-debian |
+| Headless operation | Lid and power-key policy, sleep targets masked, console blanking. Thermal protection untouched. | container; lid policy vm-debian |
+| Power | TLP or DSI's own CPU policy unit (one owner per tunable), Turbo policy, PCIe runtime PM, PowerTOP diagnostics only. | container |
+| Cooling | mbpfan on Apple hardware with the profile's fan values, validated against the fans' range. | unit, container |
+| Battery | Kernel charge thresholds; Apple SMC charge limit via the vendored, pinned helper, opt-in and off by default. | container (thresholds, simulated sysfs); unit (SMC path, simulated device) |
+| GPU | Optional dGPU power-down on the MacBook, off by default, refused while the dGPU is in use. | unit |
+| Monitoring | Snapshots (temperatures, fans, battery, memory, disks, SMART), RAPL logger with 1-minute records and daily/weekly/monthly summaries, smartd. | unit, container |
+| Thermal test | Operator-run stress-ng test with CPU and battery cut-offs, sensor and AC checks. Never started by provisioning. | unit (a real stress-ng worker against simulated sensors) |
+| Updates | unattended-upgrades limited to Debian-Security; no release upgrades, no new kernels. | unit (real `apt-config` parser), container |
+| Containers | Docker Engine and Compose from Debian (or Docker CE, opt-in); no workloads. Off by default. | container (off by default only; installing Docker was not executed, KI-005) |
+
+## 2. What was tested (executed)
+
+All counts are from runs on 2026-12-20; `TEST_RESULTS.md` has the detail.
+
+- **Static** — PASS: `bash -n`, ShellCheck, ruff, black, Python compile,
+  stdlib-only imports, configuration keys against the schema, generated
+  example config, secret scan, licence and provenance of vendored code.
+- **Unit** — PASS: 128 bats tests, 128 pytest tests.
+- **ISO remaster** — PASS: 40 tests on a synthetic Debian-like ISO
+  (preseed, boot menus, checksums, snapshot contents, input verification,
+  VM guard, USB-writer refusals).
+- **Container** — PASS: 11 scenarios in Debian 13 containers (apply,
+  idempotency, verify, rollback, remove, interrupted runs, unsupported OS,
+  alternate root, remote-session revert and confirmation). Every scenario
+  asserts that `tailscale up`, `stress-ng`, `efibootmgr` and
+  `apt-get upgrade` never ran.
+- **GitHub Actions** — static, unit, pytest, ISO and container jobs pass on
+  the pushed commits (one historical failure, fixed; see TEST_RESULTS).
+- **vm-debian (QEMU, BIOS)** — run 5 passed the unattended installation,
+  SSH key login, guard checks, sshd and firewall hardening, the automatic
+  revert and persistence across a reboot; it found the first-boot deadlock
+  (bug 29). Run 6 re-tests first boot with the fix: see section 2a.
+- **vm-debian (UEFI)** — see section 2a.
+
+### 2a. QEMU results after the first-boot fix
+
+_Pending: BIOS run 6 is in progress at the time of writing; this section is
+updated with its result._
+
+## 3. What was only simulated
+
+- **Hardware:** every laptop model. Sensors, fans, batteries, AC, RAPL
+  counters, Apple SMC keys and GPUs come from `tests/fixtures/sysfs_fixtures.py`,
+  written from documentation and the owner's notes, not captured from the
+  machines.
+- **Apple SMC writes:** the helper's write path runs against a simulated
+  device; its key-enumeration path cannot be simulated.
+- **systemd** in the unit and container tiers (fake `systemctl`, or
+  `systemctl --root` on an alternate root). Real systemd only in QEMU.
+- **Thermal behaviour:** cut-offs are tested with simulated temperature
+  traces; the MacBook reference figures in the profile are the owner's
+  measurements, not reproduced here.
+- **Network:** the QEMU guest reaches Debian only through a loopback relay;
+  no Wi-Fi.
+
+## 4. What is untested
+
+- Any physical installation, BIOS or UEFI, on the three laptop models.
+- Writing installer media to a real USB stick (only refusal paths tested).
+- Apple SMC charge limit on the real machine, including the stop near 60 %
+  when charging from below (BCLM/BFCL=60 was set manually before, the
+  cut-off was never observed).
+- dGPU power-down on the MacBookPro11,5 and its interaction with an
+  external display (KI-016).
+- mbpfan, TLP and Turbo settings on real hardware; the thermal test with a
+  real workload on a real CPU.
+- Wi-Fi configuration (`dsi wifi-add` needs a TTY, root and a real
+  `/etc`).
+- Tailscale and Docker CE repositories: the pinned key fingerprints were not
+  verified from the sandbox (KI-004). Installing Docker or Tailscale at all
+  (both off by default).
+- `dsi configure` end to end (interactive; its validation is unit-tested).
+- Long-term behaviour: days of uptime, log rotation over months, battery
+  ageing.
+
+## 5. Known issues
+
+From [KNOWN_ISSUES.md](KNOWN_ISSUES.md) (no open High items):
+
+- **Medium:** KI-004 (unverified third-party key fingerprints; the modules
+  fail closed), KI-007 (runtime power values set by TLP or DSI's CPU unit
+  stay until reboot after a rollback or remove).
+- **Low:** KI-010 (non-systemd hosts: daemons can inherit the run lock),
+  KI-012 (GitHub Actions pinned by tag), KI-013 (speech installer not
+  auto-started on DSI media), KI-014 (VM-test guests keep the relay proxy).
+- **Gaps:** KI-001/002 (no physical install, no KVM), KI-003 and KI-015
+  (Apple SMC), KI-005 (Compose package), KI-006 (locked password in VM-test
+  media), KI-009 (verify of power/diagnostics only on real systemd), KI-011
+  (USB write), KI-016 (dGPU and late external displays).
+
+36 bugs were found and fixed during development (`CHANGELOG.md`): 13 by the
+test tiers before the release-candidate build, 6 by real installations in
+QEMU (14–16, 23, 24, 29) and 17 by the two audit rounds (12 and 5). Six are
+marked Safety or Security (11, 17, 21, 25, 27, 28). For each audit fix,
+`TEST_RESULTS.md` says whether its regression test was shown to fail on the
+previous code.
+
+## 6. Security considerations
+
+- **DSI runs as root** and changes SSH, the firewall, users, sudo, packages
+  and boot services. Review `/etc/dsi/dsi.conf` and `dsi plan` before the
+  first `dsi apply` on a machine.
+- **Lock-out protection is a safety net, not a guarantee.** The automatic
+  revert covers SSH and firewall changes made over SSH; keep console access
+  for the first runs on each laptop. First-boot provisioning never arms a
+  revert (there is no session to lose), so its SSH and firewall result must
+  be checked from the console if SSH does not answer.
+- **VM-test media erase `/dev/vda` without asking.** They are refused by
+  the USB writer and guarded in the installer, but must never be booted on
+  a real machine.
+- **Installer media contain** the admin's public keys, the optional
+  password hash and a snapshot of the repository's tracked files. Treat the
+  medium like the configuration it was built from.
+- **Membership of the `docker` group is root-equivalent**; adding the admin
+  is a separate opt-in (`CONTAINERS_ADD_ADMIN_TO_DOCKER_GROUP`, off).
+- **Supply chain:** Debian archive only by default; Tailscale and Docker CE
+  repositories need the owner to verify their key fingerprints (KI-004);
+  GitHub Actions are not pinned by commit (KI-012); the vendored SMC helper
+  is pinned and checksummed but writes to firmware-managed keys and is
+  therefore off by default.
+- **No secrets in the repository** (secret scan in CI); no Tailscale auth
+  keys are accepted at all.
+
+[SECURITY_MODEL.md](SECURITY_MODEL.md) has the full model.
+
+## 7. Manual validation required before relying on DSI
+
+In order, per [HARDWARE_VALIDATION_REQUIRED.md](HARDWARE_VALIDATION_REQUIRED.md):
+
+1. A fresh installation with interactive media on a spare disk of each
+   model (BIOS or UEFI as the machine boots), then first-boot provisioning,
+   SSH key login and `sudo dsi verify`.
+2. The remote-access safety net from a second machine: an SSH change that
+   is left unconfirmed must revert; console access at hand.
+3. Headless behaviour: lid closed on AC and on battery, no suspend.
+4. On the MacBookPro11,5: Turbo off and fan curve under the thermal test,
+   compared with the owner's earlier figures (8 workers: max ~77 °C).
+5. Only then, and only if wanted: the Apple SMC charge limit (watch the
+   stop near 60 % from below), the dGPU power-down, Tailscale after
+   verifying its key fingerprint.
+
+## 8. Next steps
+
+1. Owner decisions (HANDOFF): Tailscale on the MacBook profile, Docker CE
+   key, pinning GitHub Actions by commit.
+2. QEMU on a host with KVM, BIOS and UEFI, as a routine check
+   (`tests/virtual-machine/run-vm-tests.sh`).
+3. Physical validation per section 7; record results in
+   `HARDWARE_VALIDATION_REQUIRED.md` and `KNOWN_ISSUES.md`.
+4. Fix what that finds, then decide on a 1.0 tag. Merging to `main` and any
+   release need the owner's approval.

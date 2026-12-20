@@ -29,10 +29,11 @@ results. Nothing has run on physical hardware. **Not production-ready.**
      (`--firmware uefi`). Each run takes 60–90 min under TCG; a background
      task in this sandbox is stopped after 2 hours, so start one run at a
      time and record results in `TEST_RESULTS.md`.
-   - Audit round 2 (not started): modules not yet reviewed line by line in
-     round 1 are `containers`, `monitoring`/`sysmon`, `updates`, `headless`
-     and `base`; `bin/dsi` subcommands other than apply/rollback/confirm.
-   - Release-candidate report (`docs/RC_REPORT.md`), after the VM results.
+   - Audit round 2 is done (bugs 32–36; `WORK_LOG.md` lists the areas and
+     what was found). A further round could look at `networking`,
+     `wifi-add.sh` and `installer/write-usb.sh` again.
+   - `docs/RC_REPORT.md` is written; update its section 2a (and
+     `TEST_RESULTS.md`) with the BIOS run 6 and UEFI results.
 
 ## Environment notes for the next agent
 
