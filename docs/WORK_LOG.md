@@ -562,3 +562,21 @@ reader skips malformed rows and de-duplicates by (domain, minute).
 Tests: four new pytest cases (short write, disk full mid-write, logger
 survives a write error, comma in a label); all four fail on the previous
 code. pytest 125 passed.
+
+## 2026-12-20 20:40 — audit: gpu, cooling, tailscale; status documents
+
+- **gpu:** power-down is opt-in, uses only vga_switcheroo `OFF`/`ON`, no
+  EFI variables, refuses while the dGPU is active or an external display is
+  connected, and `keep` removes the service (whose ExecStop powers the dGPU
+  back up). The boot-time helper re-checks the same conditions. Residual
+  gap recorded as KI-016: the external-display check happens once at boot
+  and cannot see a display the driver detects later.
+- **cooling:** MacBook profile values match the brief exactly (3000/6156,
+  3000/5700, 50/65/80, polling 1); configuration validation enforces
+  low < high < max and min < max per fan.
+- **tailscale:** no code path runs `tailscale up`; the module only prints
+  the manual command.
+- TEST_RESULTS, PROJECT_STATUS and HANDOFF rewritten to the current state.
+  A first draft of TEST_RESULTS claimed that every audit fix had a test
+  verified against the old code; that was not true for bugs 20, 22, 23,
+  24 and 26, and the text now says per bug what was verified.

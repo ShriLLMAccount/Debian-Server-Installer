@@ -10,9 +10,11 @@ test), the installer tooling (preseed generator, ISO remaster, USB writer,
 first-boot service, VM guard) and the test tiers static, unit, container and
 QEMU are implemented and committed. Static, unit, ISO-remaster and container
 tests pass locally and on GitHub Actions. A real unattended Debian 13.8
-installation in QEMU (BIOS) was started from the official netinst image; see
-`docs/TEST_RESULTS.md` for whether it completed. Nothing has run on physical
-hardware. **Not production-ready.**
+installation in QEMU (BIOS) passed the installer, SSH, sshd/firewall
+hardening, automatic revert and reboot checks (run 5); first-boot
+provisioning deadlocked there (bug 29, fixed) and is being re-tested in
+run 6; UEFI has not been run yet. `docs/TEST_RESULTS.md` has the current
+results. Nothing has run on physical hardware. **Not production-ready.**
 
 ## How to resume
 
@@ -23,11 +25,14 @@ hardware. **Not production-ready.**
 3. `scripts/run-tests.sh` (fast) must pass before and after any change;
    `scripts/run-tests.sh --integration` adds the ISO and container tiers.
 4. Open work, in order:
-   - Finish the QEMU tier: BIOS and UEFI runs of
-     `tests/virtual-machine/run-vm-tests.sh` (instructions in
-     `tests/virtual-machine/README.md`) and record results.
-   - Independent audit pass (Phase 9–11) and regression.
-   - Remaining user documentation and the release-candidate report.
+   - QEMU tier: confirm first boot completes (BIOS run 6), then a UEFI run
+     (`--firmware uefi`). Each run takes 60–90 min under TCG; a background
+     task in this sandbox is stopped after 2 hours, so start one run at a
+     time and record results in `TEST_RESULTS.md`.
+   - Audit round 2 (not started): modules not yet reviewed line by line in
+     round 1 are `containers`, `monitoring`/`sysmon`, `updates`, `headless`
+     and `base`; `bin/dsi` subcommands other than apply/rollback/confirm.
+   - Release-candidate report (`docs/RC_REPORT.md`), after the VM results.
 
 ## Environment notes for the next agent
 
