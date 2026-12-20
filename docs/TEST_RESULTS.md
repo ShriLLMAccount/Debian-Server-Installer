@@ -34,7 +34,7 @@ bats files parse, ShellCheck on bats files (errors only).
 
 | Suite | Tests | Result |
 |---|---|---|
-| `tests/unit/*.bats` (apple_smc_wrapper 16, battery 4, config 18, firewall 6, headless 3, remote_session 13, runner 20, ssh 4, state 21, system 4, updates 2, validate 17, wifi_add 4) | 132 | 132 pass |
+| `tests/unit/*.bats` (apple_smc_wrapper 16, battery 4, config 18, firewall 6, headless 3, networking 6, remote_session 13, runner 20, ssh 4, state 21, system 4, updates 2, validate 17, wifi_add 4) | 138 | 138 pass |
 | `tests/python` (RAPL reader/logger, sensors/summary/sysmon, thermal stress, mirror relay) | 128 | 128 pass |
 
 `wifi_add.bats` runs the real `wifi-add.sh` as root on a terminal
@@ -67,7 +67,7 @@ never executed.
 ### Regression discipline
 
 For the audit fixes the new tests were run against the previous code and
-failed there for bugs 17, 18, 19, 21, 25, 27, 28, 30, 31, 32, 33, 35, 36, 37, 38 and 39,
+failed there for bugs 17, 18, 19, 21, 25, 27, 28, 30, 31, 32, 33, 35, 36, 37, 38, 39 and 40,
 and for the time limit of bug 29 (`WORK_LOG.md` records each). Other cases,
 stated plainly: bug 34's test checks the new run-id format (the old code
 had no helper to test); the inversion itself was shown by listing two

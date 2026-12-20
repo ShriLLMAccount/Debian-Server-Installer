@@ -688,3 +688,26 @@ on them (it rejects the e01e958 test file and passes on the tree). All
 other bats files have no error-level finding; their warnings are
 variables read by sourced libraries and intentional single quotes.
 
+## 2026-12-20 22:40 — audit: networking module
+
+**Bug 40 (safety, opt-in path):** `_net_iface_defined_elsewhere` read only
+`/etc/network/interfaces`. Reproduced under `--root`: an admin's static
+`eth0` in `interfaces.d/eth0` plus `NETWORK_MANAGE=true` →
+"create /etc/network/interfaces.d/dsi-eth0" with DHCP; ifupdown merges
+stanzas of one interface, so both would apply at the next boot. Now every
+ifupdown file DSI does not own is checked for any non-comment mention of
+the interface (bridge ports, bond slaves and VLAN raw devices included),
+DSI's earlier file is removed in that case (also for Wi-Fi now), and a
+warning appears when the main file does not source `interfaces.d`.
+New `tests/unit/networking.bats` (6): the interfaces.d, bridge-port and
+not-sourced tests fail on the previous module; the others pass on both. I
+first suspected `auto lo eth0` was missed too; the test showed the old
+regex catches such a setup through its `iface eth0` line, and `auto`
+alone plus DSI's stanza is a coherent configuration, so that is not
+counted as a bug. KI-017 records that a `dsi-<iface>` file for a
+deselected interface is left in place.
+
+BIOS run 6 meanwhile: installation finished in 40 min; SSH, guard,
+key login, BIOS, Debian 13, root on vda and sudo pass; waiting for first
+boot.
+

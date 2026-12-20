@@ -175,3 +175,11 @@ Bugs found by the test tiers before the first release candidate:
 39. `dsi wifi-add` passed the SSID to awk with `-v`, which turns a backslash
     into an escape sequence, so re-adding such an SSID kept the old block
     (and old PSK) next to the new one (audit).
+40. **Safety:** with `NETWORK_MANAGE=true` the networking module checked only
+    `/etc/network/interfaces` for an existing configuration of the
+    interface. An interface the admin had configured in a file under
+    `interfaces.d/` (or as a bridge port or bond slave) got DSI's DHCP
+    stanza as well, and ifupdown applies both at the next boot, changing
+    the network setup of a remote machine. Every ifupdown file DSI does not
+    own is now checked, and DSI warns when `interfaces.d` is not sourced
+    (audit).

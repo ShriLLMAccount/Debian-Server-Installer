@@ -63,10 +63,33 @@ net_first_iface() {
     return 1
 }
 
+# Is IFACE named by an ifupdown file that DSI does not own? That covers
+# /etc/network/interfaces and the files it sources from interfaces.d, and
+# any mention (iface, "auto lo eth0", bridge ports, bond slaves, VLAN raw
+# devices, up/down commands): a second stanza from DSI would be applied
+# together with the admin's (ifupdown merges stanzas of one interface).
+# Sets _NET_DEFINED_IN to the file.
 _net_iface_defined_elsewhere() {
-    local iface=$1 f
+    local iface=$1 f re
+    re="^[^#]*(^|[[:space:]=])${iface//./\\.}([[:space:]]|$)"
+    _NET_DEFINED_IN=''
+    for f in "$(dsi_path /etc/network/interfaces)" "$(dsi_path "$NET_DROPIN_DIR")"/*; do
+        [[ -f $f && ${f##*/} != dsi-* ]] || continue
+        if grep -Eq -- "$re" "$f"; then
+            _NET_DEFINED_IN=${f#"$DSI_ROOT"}
+            return 0
+        fi
+    done
+    return 1
+}
+
+# DSI's files in interfaces.d only take effect if the main file sources them.
+_net_check_sourced() {
+    local f
     f=$(dsi_path /etc/network/interfaces)
-    [[ -f $f ]] && grep -Eq "^[[:space:]]*(iface|auto|allow-hotplug)[[:space:]]+${iface}([[:space:]]|$)" "$f"
+    [[ -f $f ]] || return 0
+    grep -Eq "^[[:space:]]*(source[[:space:]]+/etc/network/interfaces\.d/\*|source-directory[[:space:]]+(/etc/network/)?interfaces\.d/?)[[:space:]]*$" "$f" ||
+        log_warn "/etc/network/interfaces does not source /etc/network/interfaces.d/*; DSI's interface files there have no effect"
 }
 
 _net_manage() {
@@ -80,7 +103,7 @@ _net_manage() {
     [[ $wired == auto ]] && wired=$(net_first_iface wired || true)
     if [[ -n $wired ]]; then
         if _net_iface_defined_elsewhere "$wired"; then
-            log_skip "$wired is already configured in /etc/network/interfaces; leaving it"
+            log_skip "$wired is already configured in $_NET_DEFINED_IN; leaving it"
             ensure_absent "$NET_DROPIN_DIR/dsi-$wired"
         else
             printf '# Managed by debian-server-installer (networking module)\nallow-hotplug %s\niface %s inet dhcp\niface %s inet6 auto\n' \
@@ -94,12 +117,14 @@ _net_manage() {
         if [[ ! -f $(dsi_path "$wpaconf") ]]; then
             log_info "no Wi-Fi credentials for $wifi; add a network interactively with: sudo dsi wifi-add"
         elif _net_iface_defined_elsewhere "$wifi"; then
-            log_skip "$wifi is already configured in /etc/network/interfaces; leaving it"
+            log_skip "$wifi is already configured in $_NET_DEFINED_IN; leaving it"
+            ensure_absent "$NET_DROPIN_DIR/dsi-$wifi"
         else
             printf '# Managed by debian-server-installer (networking module)\nallow-hotplug %s\niface %s inet dhcp\n    wpa-conf %s\n' \
                 "$wifi" "$wifi" "$wpaconf" | ensure_file "$NET_DROPIN_DIR/dsi-$wifi" 0644 root:root
         fi
     fi
+    _net_check_sourced
     if [[ $DSI_CHANGED == 1 ]]; then
         log_info "interface configuration changed; it takes effect at the next boot (or run 'ifup <iface>' on the console)"
     fi

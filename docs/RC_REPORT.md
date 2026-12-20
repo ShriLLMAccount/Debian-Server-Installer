@@ -40,8 +40,8 @@ All counts are from runs on 2026-12-20; `TEST_RESULTS.md` has the detail.
 - **Static** — PASS: `bash -n`, ShellCheck, ruff, black, Python compile,
   stdlib-only imports, configuration keys against the schema, generated
   example config, secret scan, licence and provenance of vendored code.
-- **Unit** — PASS: 128 bats tests, 128 pytest tests.
-- **ISO remaster** — PASS: 40 tests on a synthetic Debian-like ISO
+- **Unit** — PASS: 132 bats tests, 128 pytest tests.
+- **ISO remaster** — PASS: 41 tests on a synthetic Debian-like ISO
   (preseed, boot menus, checksums, snapshot contents, input verification,
   VM guard, USB-writer refusals).
 - **Container** — PASS: 11 scenarios in Debian 13 containers (apply,
@@ -89,8 +89,10 @@ updated with its result._
   external display (KI-016).
 - mbpfan, TLP and Turbo settings on real hardware; the thermal test with a
   real workload on a real CPU.
-- Wi-Fi configuration (`dsi wifi-add` needs a TTY, root and a real
-  `/etc`).
+- A real Wi-Fi connection. `dsi wifi-add` itself is tested as root on a
+  pseudo-terminal in a private mount namespace, with a stand-in
+  `wpa_passphrase` that derives the real PSK; `wpa_supplicant` and
+  `ifupdown` never ran.
 - Tailscale and Docker CE repositories: the pinned key fingerprints were not
   verified from the sandbox (KI-004). Installing Docker or Tailscale at all
   (both off by default).
@@ -113,10 +115,10 @@ From [KNOWN_ISSUES.md](KNOWN_ISSUES.md) (no open High items):
   media), KI-009 (verify of power/diagnostics only on real systemd), KI-011
   (USB write), KI-016 (dGPU and late external displays).
 
-36 bugs were found and fixed during development (`CHANGELOG.md`): 13 by the
+39 bugs were found and fixed during development (`CHANGELOG.md`): 13 by the
 test tiers before the release-candidate build, 6 by real installations in
-QEMU (14–16, 23, 24, 29) and 17 by the two audit rounds (12 and 5). Six are
-marked Safety or Security (11, 17, 21, 25, 27, 28). For each audit fix,
+QEMU (14–16, 23, 24, 29) and 20 by the two audit rounds (12 and 8). Seven
+are marked Safety or Security (11, 17, 21, 25, 27, 28, 37). For each audit fix,
 `TEST_RESULTS.md` says whether its regression test was shown to fail on the
 previous code.
 

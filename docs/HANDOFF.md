@@ -29,9 +29,10 @@ results. Nothing has run on physical hardware. **Not production-ready.**
      (`--firmware uefi`). Each run takes 60–90 min under TCG; a background
      task in this sandbox is stopped after 2 hours, so start one run at a
      time and record results in `TEST_RESULTS.md`.
-   - Audit round 2 is done (bugs 32–36; `WORK_LOG.md` lists the areas and
-     what was found). A further round could look at `networking`,
-     `wifi-add.sh` and `installer/write-usb.sh` again.
+   - Audit round 2 is done (bugs 32–39; `WORK_LOG.md` lists the areas and
+     what was found, including `write-usb.sh` and `wifi-add.sh`). Not
+     read line by line in either round: the `networking`, `power` and
+     `diagnostics` modules and `installer/generate-preseed.sh`.
    - `docs/RC_REPORT.md` is written; update its section 2a (and
      `TEST_RESULTS.md`) with the BIOS run 6 and UEFI results.
 

@@ -40,7 +40,15 @@ DSI writes ifupdown drop-ins under `/etc/network/interfaces.d/`:
 
 Safeguards:
 
-- An interface already declared in `/etc/network/interfaces` is left alone.
+- An interface named in any ifupdown file DSI does not own
+  (`/etc/network/interfaces` or another file in `interfaces.d/`, including
+  as a bridge port, bond slave or VLAN raw device) is left alone, and an
+  earlier `dsi-<iface>` file for it is removed: ifupdown would apply both
+  stanzas together.
+- DSI warns if `/etc/network/interfaces` does not source
+  `/etc/network/interfaces.d/*` (its files would have no effect).
+- A `dsi-<iface>` file for an interface that is no longer selected (after
+  changing `NETWORK_INTERFACE`) is not removed automatically.
 - If NetworkManager is installed and active, `NETWORK_MANAGE` is ignored.
 - DSI never brings an interface down or up. New interface configuration
   takes effect at the next boot, or when you run `ifup <iface>` **on the
