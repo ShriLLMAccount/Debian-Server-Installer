@@ -762,3 +762,9 @@ nor the generated sudo password.
 TEST_RESULTS, RC_REPORT (sections 1, 2, 2a), PROJECT_STATUS, HANDOFF and
 README updated.
 
+## 2026-12-20 23:55 — final local run on fd83aa2
+
+`scripts/run-tests.sh --integration` on fd83aa2 (no VM running): all
+steps PASS, including the new ShellCheck-on-bats step; bats 190 ok
+(unit 138, ISO 41, container 11), 0 failed, 0 skipped; pytest 128 passed.
+

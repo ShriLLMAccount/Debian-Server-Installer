@@ -52,7 +52,7 @@ sensors and checks the cut-off kills it (runs where `stress-ng` is installed).
 
 | Suite | Tier | Tests | Result |
 |---|---|---|---|
-| `tests/integration/iso_remaster.bats` (synthetic Debian-like ISO; preseed, boot menus, md5sum, snapshot contents, input verification, VM guard, USB-writer refusals) | unit-mocked | 41 | 40 pass in the last full run; the new writer test (bug 37) passed on its own with the other writer tests |
+| `tests/integration/iso_remaster.bats` (synthetic Debian-like ISO; preseed, boot menus, md5sum, snapshot contents, input verification, VM guard, USB-writer refusals) | unit-mocked | 41 | 41 pass |
 | `tests/integration/container.bats` (Debian 13 container) | container | 11 | 11 pass |
 
 Container scenarios: fresh MacBookPro11,5 provisioning; idempotent re-run;
