@@ -14,7 +14,7 @@ import shutil
 import subprocess
 
 from . import sensors
-from .common import cfg_bool, cfg_int, log, parse_config, proc_path, read_text, sys_path, utc_now
+from .common import append_lines, cfg_bool, cfg_int, log, parse_config, proc_path, read_text, sys_path, utc_now
 from .rapl_logger import FILE_PREFIX as RAPL_PREFIX
 
 REAL_FS = {"ext2", "ext3", "ext4", "xfs", "btrfs", "vfat", "f2fs", "jfs", "zfs", "reiserfs", "exfat", "ntfs3"}
@@ -177,12 +177,7 @@ def append_snapshot(data_dir: str, snap: dict) -> str:
     os.makedirs(data_dir, mode=0o750, exist_ok=True)
     path = os.path.join(data_dir, f"sysmon-{snap['time_utc'][:10]}.jsonl")
     line = (json.dumps(snap, separators=(",", ":"), sort_keys=True) + "\n").encode("utf-8")
-    fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o640)
-    try:
-        os.write(fd, line)
-        os.fsync(fd)
-    finally:
-        os.close(fd)
+    append_lines(path, line)  # the whole line or nothing: no torn JSON lines
     return path
 
 
@@ -247,7 +242,11 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(snap, indent=2) if args.json else render(snap))
         return 0
     data_dir = cfg.get("DATA_DIR", "/var/lib/dsi/monitoring")
-    path = append_snapshot(data_dir, snap)
-    prune(data_dir, cfg_int(cfg, "RETENTION_DAYS", 30, 1, 3650))
+    try:
+        path = append_snapshot(data_dir, snap)
+        prune(data_dir, cfg_int(cfg, "RETENTION_DAYS", 30, 1, 3650))
+    except OSError as exc:
+        log(f"dsi-sysmon: snapshot not recorded: {exc}")
+        return 1
     log(f"dsi-sysmon: snapshot appended to {path}")
     return 0

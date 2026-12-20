@@ -160,3 +160,8 @@ Bugs found by the test tiers before the first release candidate:
     to 7 digits (audit).
 35. `dsi rollback --run` refused the `ID.N` run ids that DSI itself creates
     for a second run in the same second and process (audit).
+36. `dsi-sysmon` appended each snapshot with one `os.write` and no repair,
+    so a short write or a power cut could merge two snapshots into one
+    invalid JSON line, and a write error ended in a traceback. Snapshots now
+    use the same all-or-nothing append as the RAPL logger (now shared,
+    `append_lines`), which also drops a partial last line first (audit).

@@ -19,7 +19,6 @@ Values are CPU energy estimates from the processor, not wall power.
 
 from __future__ import annotations
 
-import contextlib
 import csv
 import datetime as dt
 import glob
@@ -32,7 +31,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from . import rapl
-from .common import cfg_int, log, parse_config
+from .common import append_lines, cfg_int, log, parse_config
 
 CSV_HEADER = ["minute_utc", "domain", "label", "energy_j", "elapsed_s", "avg_w", "samples", "invalid", "coverage"]
 FILE_PREFIX = "rapl-"
@@ -175,24 +174,9 @@ class CsvStore:
         if new:
             out.writerow(CSV_HEADER)
         out.writerows(rows)
-        payload = buf.getvalue().encode("utf-8")
-        fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o640)
-        try:
-            start = os.fstat(fd).st_size
-            try:
-                # os.write may write only part (e.g. the disk fills up); a
-                # torn line here would sit in the middle of the file once the
-                # next minute is appended, where start-up repair cannot see it.
-                view = memoryview(payload)
-                while view:
-                    view = view[os.write(fd, view) :]
-                os.fsync(fd)
-            except OSError:
-                with contextlib.suppress(OSError):
-                    os.ftruncate(fd, start)
-                raise
-        finally:
-            os.close(fd)
+        # All rows or none: a torn line would sit in the middle of the file
+        # once the next minute is appended, where start-up repair cannot see it.
+        append_lines(path, buf.getvalue().encode("utf-8"))
         for r in rows:
             self.last_written[r[1]] = stamp
         return len(rows)

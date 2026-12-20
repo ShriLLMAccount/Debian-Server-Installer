@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -104,6 +105,56 @@ def test_snapshot_is_json_and_appended(machine, tmp_path):
     assert len(lines) == 2
     assert json.loads(lines[0])["cpu_temp"]["value"] == 48.0
     assert "Package id 0" in sysmon.render(snap)
+
+
+def _snap(tmp_path):
+    return sysmon.snapshot({"SMART": "false", "RAPL_DATA_DIR": str(tmp_path / "none")})
+
+
+def test_snapshot_disk_full_mid_write_leaves_no_torn_line(machine, tmp_path, monkeypatch):
+    machine("macbookpro11-5")
+    snap = _snap(tmp_path)
+    path = sysmon.append_snapshot(str(tmp_path / "mon"), snap)
+    before = open(path, "rb").read()
+    real_write = os.write
+    calls = {"n": 0}
+
+    def fill_disk(fd, data):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return real_write(fd, bytes(data[:25]))  # what fitted
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(os, "write", fill_disk)
+    with pytest.raises(OSError):
+        sysmon.append_snapshot(str(tmp_path / "mon"), snap)
+    monkeypatch.setattr(os, "write", real_write)
+    assert open(path, "rb").read() == before  # cut back to whole lines
+    sysmon.append_snapshot(str(tmp_path / "mon"), snap)
+    lines = open(path).read().splitlines()
+    assert len(lines) == 2 and all(json.loads(ln)["time_utc"] for ln in lines)
+
+
+def test_snapshot_drops_a_partial_line_left_by_a_crash(machine, tmp_path, capsys):
+    machine("macbookpro11-5")
+    snap = _snap(tmp_path)
+    path = sysmon.append_snapshot(str(tmp_path / "mon"), snap)
+    with open(path, "a") as f:
+        f.write('{"time_utc":"2026-')  # power lost mid-line
+    sysmon.append_snapshot(str(tmp_path / "mon"), snap)
+    lines = open(path).read().splitlines()
+    assert len(lines) == 2 and all(json.loads(ln)["time_utc"] for ln in lines)
+    assert "dropped a partial last line (18 bytes)" in capsys.readouterr().err
+
+
+def test_snapshot_write_error_is_reported_without_traceback(machine, tmp_path, capsys):
+    machine("macbookpro11-5")
+    data = tmp_path / "mon"
+    data.write_text("a file where the data directory should be")
+    conf = tmp_path / "monitoring.conf"
+    conf.write_text(f"DATA_DIR={data}\nSMART=false\nRAPL_DATA_DIR={tmp_path / 'none'}\n")
+    assert sysmon.main(["snapshot", "--config", str(conf)]) == 1
+    assert "dsi-sysmon: snapshot not recorded:" in capsys.readouterr().err
 
 
 def _write_minutes(directory, start, minutes, watts, zone="intel-rapl:0"):

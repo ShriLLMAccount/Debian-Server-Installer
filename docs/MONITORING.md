@@ -39,6 +39,12 @@ Files older than `MONITORING_RETENTION_DAYS` (30) are deleted. A sensor that
 is missing or returns an implausible value is recorded as missing. The
 snapshot never fails because one source is unavailable.
 
+Each snapshot line is appended whole and `fsync`ed. If the write fails
+part-way (disk full), the file is cut back to its last complete line, and
+`dsi-sysmon snapshot` exits 1 with "snapshot not recorded" in the journal
+(`journalctl -u dsi-sysmon`). A partial last line left by a power cut is
+dropped before the next snapshot is appended, so every line stays valid JSON.
+
 To look back:
 
 ```bash

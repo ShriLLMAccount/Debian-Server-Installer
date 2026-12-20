@@ -109,5 +109,48 @@ def atomic_write(path: str, data: str, mode: int = 0o644) -> None:
         raise
 
 
+def _end_of_last_line(fd: int, size: int) -> int:
+    """Offset just past the last newline in the first SIZE bytes of FD (0 if none)."""
+    pos = size
+    while pos > 0:
+        n = min(65536, pos)
+        chunk = os.pread(fd, n, pos - n)
+        i = chunk.rfind(b"\n")
+        if i >= 0:
+            return pos - n + i + 1
+        pos -= n
+    return 0
+
+
+def append_lines(path: str, payload: bytes, mode: int = 0o640) -> None:
+    """Append PAYLOAD (whole lines) to PATH: all of it, or none of it.
+
+    os.write may write only part (e.g. when the disk fills up), and a torn
+    line would end up inside the file once the next line is appended. So the
+    write is completed, or the file is cut back to its previous size and the
+    error raised. A partial last line left by an earlier crash is dropped
+    first, for the same reason.
+    """
+    fd = os.open(path, os.O_RDWR | os.O_APPEND | os.O_CREAT, mode)
+    try:
+        start = os.fstat(fd).st_size
+        if start and os.pread(fd, 1, start - 1) != b"\n":
+            end = _end_of_last_line(fd, start)
+            os.ftruncate(fd, end)
+            log(f"dropped a partial last line ({start - end} bytes) from {path}")
+            start = end
+        try:
+            view = memoryview(payload)
+            while view:
+                view = view[os.write(fd, view) :]
+            os.fsync(fd)
+        except OSError:
+            with contextlib.suppress(OSError):
+                os.ftruncate(fd, start)
+            raise
+    finally:
+        os.close(fd)
+
+
 def log(msg: str) -> None:
     print(msg, file=sys.stderr, flush=True)

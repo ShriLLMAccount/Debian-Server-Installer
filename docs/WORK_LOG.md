@@ -628,3 +628,20 @@ before DSI managed it"), so it is unchanged.
 
 Fast tier: PASS (128 bats, 125 pytest).
 
+## 2026-12-20 21:40 — audit round 2: sysmon
+
+**Bug 36:** `append_snapshot` wrote each JSONL line with one `os.write`
+and had no start-up repair (the RAPL logger got both in bug 31). A short
+write or a power cut mid-line would join the next snapshot onto the torn
+line (one invalid JSON line, two snapshots lost); a write error raised a
+traceback from the timer's oneshot. The RAPL append moved to
+`common.append_lines` (complete or cut back; drops a partial last line
+first) and sysmon uses it; `main` reports "snapshot not recorded" and
+exits 1. Three new tests (disk full mid-write, crash leftover, write
+error) fail on the previous `sysmon.py`; the four RAPL write tests still
+pass through the shared helper.
+
+Lint tier PASS; pytest 128 passed. Audit round 2 is complete for the
+areas HANDOFF listed (containers, monitoring/sysmon, updates, headless,
+base, dsi subcommands).
+
