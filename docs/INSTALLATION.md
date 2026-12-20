@@ -103,7 +103,9 @@ sudo installer/write-usb.sh dsi-my-laptop.iso /dev/disk/by-id/usb-...
 
 `write-usb.sh` refuses partitions, mounted devices, the disk holding the
 running system, non-removable/non-USB disks (unless
-`--allow-non-removable`), devices smaller than the image and VM-test media.
+`--allow-non-removable`), devices smaller than the image and VM-test media
+(by name, by the `.BUILD-INFO` sidecar and by the build info inside the
+image, which it reads with `xorriso`; without `xorriso` it refuses).
 It shows the device and asks you to type its name; there is no option to
 skip that. It verifies the written data with `cmp`. Using `dd` directly also
 works but has none of these checks.

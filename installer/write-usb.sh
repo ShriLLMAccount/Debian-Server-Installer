@@ -40,14 +40,16 @@ case ${img##*/} in *vm-test*) die "'$img' is a VM test medium (erases disks with
 if [[ -r $img.BUILD-INFO ]] && grep -q '^mode=vm-test-destructive$' "$img.BUILD-INFO"; then
     die "'$img' was built in vm-test-destructive mode; refusing"
 fi
-if command -v xorriso >/dev/null 2>&1; then
-    tmp=$(mktemp)
-    trap 'rm -f -- "$tmp"' EXIT
-    if xorriso -osirrox on -indev "$img" -extract /dsi/BUILD-INFO "$tmp" >/dev/null 2>&1; then
-        grep -q '^mode=vm-test-destructive$' "$tmp" && die "'$img' contains a vm-test-destructive build; refusing"
-    else
-        info "warning: $img has no /dsi/BUILD-INFO (not built by build-iso.sh?)"
-    fi
+# The name and the sidecar can be lost when an image is copied or renamed;
+# the BUILD-INFO inside the image cannot, so this check is never skipped.
+command -v xorriso >/dev/null 2>&1 ||
+    die "xorriso is needed to check the build info inside '$img' (apt install xorriso)"
+tmp=$(mktemp)
+trap 'rm -f -- "$tmp"' EXIT
+if xorriso -osirrox on -indev "$img" -extract /dsi/BUILD-INFO "$tmp" >/dev/null 2>&1; then
+    grep -q '^mode=vm-test-destructive$' "$tmp" && die "'$img' contains a vm-test-destructive build; refusing"
+else
+    info "warning: $img has no /dsi/BUILD-INFO (not built by build-iso.sh?)"
 fi
 
 case $dev_arg in

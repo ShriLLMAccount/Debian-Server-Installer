@@ -28,7 +28,8 @@ from what, and how. Known gaps are in `KNOWN_ISSUES.md`.
   `DSI-DISPOSABLE-TEST`, and refuses if any non-removable `sd`/`nvme`/
   `hd`/`mmcblk` disk is present.
 - **`installer/write-usb.sh`** refuses VM test images (by name, sidecar and
-  embedded `BUILD-INFO`), partitions, non-block devices, the disk holding the
+  embedded `BUILD-INFO`, which it always reads: without `xorriso` it
+  refuses), partitions, non-block devices, the disk holding the
   running system, mounted or swap devices, non-removable or non-USB disks
   (unless `--allow-non-removable`) and devices smaller than the image. It
   requires root, a terminal and the device name typed back, then verifies the

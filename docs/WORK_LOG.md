@@ -645,3 +645,16 @@ Lint tier PASS; pytest 128 passed. Audit round 2 is complete for the
 areas HANDOFF listed (containers, monitoring/sysmon, updates, headless,
 base, dsi subcommands).
 
+## 2026-12-20 21:55 — audit: USB writer re-read
+
+`installer/write-usb.sh` re-read line by line: partitions are refused by
+name and by `lsblk` type; root on LVM/LUKS is caught through the lsblk
+tree; mounts, swap, size and transport are checked; the typed confirmation
+cannot be skipped. **Bug 37 (safety):** the check of `/dsi/BUILD-INFO`
+inside the image ran only `if command -v xorriso`, silently, so a renamed
+VM-test image without its sidecar passed the writer's checks on a machine
+without xorriso. Now required. New ISO-suite test runs the writer with a
+PATH holding only bash; it fails on the previous script (which went past
+the check). Only the four writer tests were run (`bats -f write-usb`); the
+full ISO suite waits until the VM run is finished (CPU).
+

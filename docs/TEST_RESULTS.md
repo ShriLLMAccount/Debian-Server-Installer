@@ -46,7 +46,7 @@ sensors and checks the cut-off kills it (runs where `stress-ng` is installed).
 
 | Suite | Tier | Tests | Result |
 |---|---|---|---|
-| `tests/integration/iso_remaster.bats` (synthetic Debian-like ISO; preseed, boot menus, md5sum, snapshot contents, input verification, VM guard, USB-writer refusals) | unit-mocked | 40 | 40 pass |
+| `tests/integration/iso_remaster.bats` (synthetic Debian-like ISO; preseed, boot menus, md5sum, snapshot contents, input verification, VM guard, USB-writer refusals) | unit-mocked | 41 | 40 pass in the last full run; the new writer test (bug 37) passed on its own with the other writer tests |
 | `tests/integration/container.bats` (Debian 13 container) | container | 11 | 11 pass |
 
 Container scenarios: fresh MacBookPro11,5 provisioning; idempotent re-run;
@@ -61,7 +61,7 @@ never executed.
 ### Regression discipline
 
 For the audit fixes the new tests were run against the previous code and
-failed there for bugs 17, 18, 19, 21, 25, 27, 28, 30, 31, 32, 33, 35 and 36,
+failed there for bugs 17, 18, 19, 21, 25, 27, 28, 30, 31, 32, 33, 35, 36 and 37,
 and for the time limit of bug 29 (`WORK_LOG.md` records each). Other cases,
 stated plainly: bug 34's test checks the new run-id format (the old code
 had no helper to test); the inversion itself was shown by listing two

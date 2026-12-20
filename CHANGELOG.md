@@ -165,3 +165,7 @@ Bugs found by the test tiers before the first release candidate:
     invalid JSON line, and a write error ended in a traceback. Snapshots now
     use the same all-or-nothing append as the RAPL logger (now shared,
     `append_lines`), which also drops a partial last line first (audit).
+37. **Safety:** `write-usb.sh` skipped its check of the build info inside
+    the image when `xorriso` was not installed, so a renamed VM-test image
+    without its sidecar was not refused by the writer (the installer guard
+    still refuses real hardware). The writer now requires `xorriso` (audit).

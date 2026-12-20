@@ -437,6 +437,15 @@ guard_root() {
     [[ $status -ne 0 && $output == *vm-test-destructive* ]]
 }
 
+@test "write-usb refuses when it cannot look inside the image (no xorriso)" {
+    W=$REPO/installer/write-usb.sh
+    mkdir "$BATS_TEST_TMPDIR/bin"
+    ln -s "$(command -v bash)" "$BATS_TEST_TMPDIR/bin/bash" # and nothing else
+    cp "$D/dsi-vm-test.iso" "$BATS_TEST_TMPDIR/renamed.iso" # name and sidecar lost
+    run env PATH="$BATS_TEST_TMPDIR/bin" "$W" --dry-run "$BATS_TEST_TMPDIR/renamed.iso" /dev/sdq
+    [[ $status -ne 0 && $output == *"xorriso is needed"* ]]
+}
+
 @test "write-usb refuses partitions, non-disk paths and missing devices" {
     W=$REPO/installer/write-usb.sh
     for dev in /dev/sda1 /dev/nvme0n1p2 /etc/passwd /dev/loop0 /dev/vda; do
