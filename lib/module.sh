@@ -285,8 +285,8 @@ svc_restore_state() {
 module_remove_default() {
     # shellcheck disable=SC2031  # called inside the module subshell
     local name=$DSI_MODULE ts mod action target detail unit p
-    local -A first_prev=()
-    local -a units=() paths=() pkgs=() groups=() dirs=()
+    local -A first_prev=() first_meta=()
+    local -a units=() paths=() pkgs=() groups=() dirs=() metas=()
     local failed=0
     while IFS=$'\t' read -r ts mod action target detail; do
         case $action in
@@ -299,6 +299,12 @@ module_remove_default() {
             pkg_install) pkgs+=("$target") ;;
             group_add) groups+=("$target") ;;
             mkdir) dirs+=("$target") ;;
+            dir_meta)
+                if [[ -z ${first_meta[$target]+x} ]]; then
+                    first_meta[$target]=$detail
+                    metas+=("$target")
+                fi
+                ;;
         esac
     done < <(state_journal_for_module "$name")
     local g
@@ -316,6 +322,9 @@ module_remove_default() {
             log_error "could not restore $p"
             failed=1
         }
+    done
+    for p in "${metas[@]}"; do
+        fs_restore_dir_meta "$p" "${first_meta[$p]}" || failed=1
     done
     # Remove now-empty directories that DSI created, deepest first.
     for ((i = ${#dirs[@]} - 1; i >= 0; i--)); do
@@ -367,6 +376,7 @@ state_rollback_run() {
                 ;;
             pkg_install) pkgs+=("$target") ;;
             mkdir) dirs+=("$target") ;;
+            dir_meta) fs_restore_dir_meta "$target" "$detail" || true ;;
             group_add) user_group_remove "${target%%:*}" "${target#*:}" || true ;;
         esac
     done

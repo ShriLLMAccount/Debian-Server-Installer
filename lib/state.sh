@@ -206,6 +206,8 @@ ensure_dir() {
             if is_dry_run; then
                 log_dry "set mode $mode owner $owner on $path"
             else
+                # Journal the previous metadata so rollback/remove can restore it.
+                state_journal dir_meta "$path" "$(stat -c '%a %u:%g' -- "$target")"
                 _fs_apply_meta "$target" "$mode" "$owner"
                 log_change "permissions $path ($mode $owner)"
             fi
@@ -437,6 +439,28 @@ ensure_block_absent() {
         ensure_file "$path" "$mode" root:root <"$out"
     fi
     rm -f -- "$out"
+}
+
+# fs_restore_dir_meta PATH "MODE UID:GID" — put back a directory's recorded
+# mode and owner (journal action dir_meta).
+fs_restore_dir_meta() {
+    local path=$1 meta=$2 target mode own
+    target=$(dsi_path "$path")
+    [[ -d $target && ! -L $target ]] || return 0
+    mode=${meta%% *}
+    own=${meta#* }
+    [[ $mode =~ ^[0-7]{3,4}$ && $own =~ ^[0-9]+:[0-9]+$ ]] || {
+        log_warn "invalid recorded metadata for $path: '$meta'"
+        return 1
+    }
+    [[ $(stat -c '%a %u:%g' -- "$target") == "$mode $own" ]] && return 0
+    if is_dry_run; then
+        log_dry "restore mode $mode owner $own on $path"
+        return 0
+    fi
+    chmod "$mode" -- "$target"
+    if is_root; then chown "$own" -- "$target"; fi
+    log_change "restored permissions $path ($mode $own)"
 }
 
 # Restore PATH to the state captured in SRC (a backup copy or an .dsi-absent marker).

@@ -42,7 +42,7 @@ printf '\n'
 # wpa_passphrase prints a commented plain-text "#psk=" line: strip it.
 block=$(printf '%s\n' "$pass" | wpa_passphrase "$ssid" | grep -v '^[[:space:]]*#psk=')
 unset pass pass2
-grep -q '^[[:space:]]*psk=[0-9a-f]\{64\}$' <<<"$block" || die "could not derive the PSK"
+grep -q '^[[:space:]]*psk=[0-9a-f]\{64\}$' <<<"$block" || die "could not derive the PSK" # dsi-secret-scan: allow (validates a derived hash)
 
 conf=/etc/wpa_supplicant/dsi-$iface.conf
 mkdir -p /etc/wpa_supplicant

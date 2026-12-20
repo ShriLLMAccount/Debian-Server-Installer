@@ -44,7 +44,8 @@ repository. `CLAUDE.md` points here.
   `$DSI_SYSFS_ROOT` (ADR-004). ShellCheck must pass with no warnings.
 - Configuration is parsed, never sourced (ADR-005). Add new keys to
   `configuration/schema.conf` with type, default and description.
-- Python: standard library only, Python ≥ 3.9 compatible, `ruff` and
-  `black --check` clean, tests under `tests/unit/python`.
+- Python: standard library only, Python ≥ 3.11 (Debian 13 ships 3.13; see
+  `pyproject.toml`), `ruff` and `black --check` clean, tests under
+  `tests/python`.
 - Each module lives in `modules/<name>/module.sh` and implements the interface
   documented in `docs/MODULES.md`.

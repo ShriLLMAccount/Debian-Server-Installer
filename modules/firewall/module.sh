@@ -149,7 +149,6 @@ module_apply() {
             return 1
         fi
     fi
-    ensure_dir /etc/dsi 0755 root:root
     ensure_file "$FW_RULES" 0644 root:root <"$tmp"
     local rules_changed=$DSI_LAST_CHANGED
     rm -f -- "$tmp"

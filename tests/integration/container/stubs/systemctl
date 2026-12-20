@@ -1,0 +1,64 @@
+#!/bin/bash
+# TEST STUB (container tier) — unit file state machine without a running
+# systemd. Unit files are looked up where systemd would find them; states
+# live in /var/lib/stub-systemd (outside /etc, so /etc comparisons stay exact).
+set -uo pipefail
+echo "systemctl $*" >>/var/log/stub-calls.log
+S=/var/lib/stub-systemd
+mkdir -p "$S"
+args=()
+for a in "$@"; do
+    case $a in --root=* | --quiet | -q | --now | --no-block | --no-reload | --system) ;; *) args+=("$a") ;; esac
+done
+set -- "${args[@]}"
+verb=${1:-}
+shift || true
+unit_file() {
+    local d
+    for d in /etc/systemd/system /run/systemd/system /usr/lib/systemd/system /lib/systemd/system; do
+        [[ -e $d/$1 ]] && {
+            printf '%s' "$d/$1"
+            return 0
+        }
+    done
+    return 1
+}
+rc=0
+for u in "$@"; do
+    case $verb in
+        is-enabled)
+            if [[ -e $S/$u.masked ]]; then
+                echo masked
+                rc=1
+            elif ! f=$(unit_file "$u"); then
+                echo "Failed to get unit file state for $u: No such file or directory" >&2
+                rc=1
+            elif [[ -e $S/$u.enabled ]]; then
+                echo enabled
+            elif grep -q '^\[Install\]' "$f"; then
+                echo disabled
+                rc=1
+            else
+                echo static
+            fi
+            ;;
+        enable)
+            if [[ -e $S/$u.masked ]]; then
+                echo "Failed to enable unit: Unit $u is masked." >&2
+                rc=1
+            elif ! unit_file "$u" >/dev/null; then
+                echo "Failed to enable unit: Unit $u does not exist" >&2
+                rc=1
+            else
+                : >"$S/$u.enabled"
+            fi
+            ;;
+        disable) rm -f "$S/$u.enabled" ;;
+        mask) : >"$S/$u.masked" ;;
+        unmask) rm -f "$S/$u.masked" ;;
+        is-active) rc=3 ;;
+        start | stop | restart | reload | reload-or-restart | try-restart) ;;
+        *) ;;
+    esac
+done
+exit "$rc"

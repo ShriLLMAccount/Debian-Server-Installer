@@ -205,3 +205,45 @@ machines passes (plus optional paths: Tailscale, containers, dGPU off, SMC).
 
 **Next:** commit; Debian 13 container integration tests (real apply paths
 under `--root` and in `debian:trixie`), `scripts/run-tests.sh`, CI workflow.
+
+## 2026-12-20 09:40 — Task 6: container tier, static checks, test runner, CI
+
+**Changes made:**
+- `tests/integration/container.bats` + `tests/integration/container/`:
+  10 scenarios run inside `python:3.13-slim-trixie` (Debian 13 userland,
+  bash 5.2, Python 3.13) with `--network none`, the repository mounted
+  read-only and only a throwaway ed25519 *public* key. The real `bootstrap.sh`
+  installs the engine; real `apply`/`verify`/`remove`/`rollback` run against
+  the container's own `/etc`. Package manager, `systemctl`, `tailscale`,
+  `stress-ng` and `efibootmgr` are logging stubs (labelled TEST STUB).
+  Scenarios: fresh MacBook apply, idempotent re-run (no changes, no new
+  backups), remove restores `/etc` byte-for-byte, rollback of the newest run,
+  interrupted run (killed mid-apt) then recovery, generic VM, ThinkPad battery
+  thresholds applied/restored, first boot, unsupported OS refused, alternate
+  root. Every scenario asserts no `tailscale up`, no stress test, no EFI
+  variable tool and no `apt-get upgrade` were executed.
+- `tests/unit/firewall.bats`: rendered rulesets validated by the real
+  `nft -c` parser (default, IPv4+IPv6 source lists, IPv4-only, extras, no
+  `flush ruleset`).
+- `scripts/run-tests.sh` single entry point; static checks in `scripts/dev/`:
+  secret scan, stdlib-only imports, config keys vs schema, example config in
+  sync, third-party provenance (commit, licence, checksums).
+- `.github/workflows/ci.yml`: static + unit + ISO remaster + container jobs
+  on free `ubuntu-24.04` runners; push/PR/manual only, no schedule,
+  read-only token, documentation-only commits ignored.
+- `AGENTS.md`: Python ≥ 3.11 and `tests/python` (was inconsistent).
+
+**Bug 10 (found by the remove scenario, fixed):** the firewall module's
+`ensure_dir /etc/dsi 0755` widened `/etc/dsi` from 0750 and `remove` did not
+restore it. The redundant `ensure_dir` was removed, and `ensure_dir` now
+journals a `dir_meta` entry (old mode/owner) whenever it changes an existing
+directory; rollback and module removal restore it (`fs_restore_dir_meta`).
+Regression test in `tests/unit/state.bats`.
+
+**Tests executed (this container):** `scripts/run-tests.sh` fast tier all
+PASS; `container.bats` 10/10; `firewall.bats` 5/5 with real `nft -c`.
+CI workflow YAML parses; it has not yet run on GitHub (unverified until the
+first push is observed).
+
+**Next:** commit/push; QEMU harness `tests/virtual-machine/`; request mirror
+access for a real Debian 13 installation in a VM.

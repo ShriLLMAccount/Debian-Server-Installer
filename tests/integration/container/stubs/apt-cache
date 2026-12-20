@@ -1,0 +1,14 @@
+#!/bin/bash
+# TEST STUB (container tier) — "policy" reports a candidate for every package
+# except those listed in STUB_APT_UNAVAILABLE.
+echo "apt-cache $*" >>/var/log/stub-calls.log
+[[ ${1:-} == policy ]] || exit 0
+shift
+for p in "$@"; do
+    printf '%s:\n  Installed: (none)\n' "$p"
+    if [[ " ${STUB_APT_UNAVAILABLE:-} " == *" $p "* ]]; then
+        printf '  Candidate: (none)\n'
+    else
+        printf '  Candidate: 0-dsi-stub\n'
+    fi
+done

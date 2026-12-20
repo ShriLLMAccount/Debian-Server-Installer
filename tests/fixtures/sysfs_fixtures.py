@@ -24,10 +24,7 @@ LOCKDOWN_NONE = "[none] integrity confidentiality"
 def _cpuinfo(vendor: str, model: str, count: int, flags: str) -> str:
     blocks = []
     for i in range(count):
-        blocks.append(
-            f"processor\t: {i}\nvendor_id\t: {vendor}\nmodel name\t: {model}\n"
-            f"flags\t\t: {flags}\n"
-        )
+        blocks.append(f"processor\t: {i}\nvendor_id\t: {vendor}\nmodel name\t: {model}\n" f"flags\t\t: {flags}\n")
     return "\n".join(blocks) + "\n"
 
 
@@ -71,8 +68,9 @@ def _pci(
         links[f"{base}/driver"] = f"../../drivers/{driver}"
 
 
-def _battery(files: dict, name: str, capacity: int, status: str, thresholds: bool = False,
-             temp_decidegc: int | None = None) -> None:
+def _battery(
+    files: dict, name: str, capacity: int, status: str, thresholds: bool = False, temp_decidegc: int | None = None
+) -> None:
     base = f"sys/class/power_supply/{name}"
     files[f"{base}/type"] = "Battery"
     files[f"{base}/present"] = "1"
@@ -111,7 +109,9 @@ def macbookpro11_5() -> tuple[dict, dict]:
     _common(f, "Apple Inc.", "MacBookPro11,5", "10", efi=True)
     f["sys/class/dmi/id/board_name"] = "Mac-06F11F11946D27C5"
     f["proc/cpuinfo"] = _cpuinfo(
-        "GenuineIntel", "Intel(R) Core(TM) i7-4870HQ CPU @ 2.50GHz", 8,
+        "GenuineIntel",
+        "Intel(R) Core(TM) i7-4870HQ CPU @ 2.50GHz",
+        8,
         "fpu vme msr pae constant_tsc est tm2 ssse3 sse4_1 sse4_2 aes avx avx2 rapl",
     )
     cpu = "sys/devices/system/cpu"
@@ -120,9 +120,14 @@ def macbookpro11_5() -> tuple[dict, dict]:
     f[f"{cpu}/cpu0/cpufreq/scaling_available_governors"] = "performance powersave"
     f[f"{cpu}/intel_pstate/no_turbo"] = "0"
     f[f"{cpu}/intel_pstate/status"] = "active"
-    _rapl(f, [("intel-rapl:0", "package-0", 262143328850),
-              ("intel-rapl:0:0", "core", 262143328850),
-              ("intel-rapl:0:1", "uncore", 262143328850)])
+    _rapl(
+        f,
+        [
+            ("intel-rapl:0", "package-0", 262143328850),
+            ("intel-rapl:0:0", "core", 262143328850),
+            ("intel-rapl:0:1", "uncore", 262143328850),
+        ],
+    )
     hw = "sys/class/hwmon"
     f[f"{hw}/hwmon0/name"] = "acpitz"
     f[f"{hw}/hwmon0/temp1_input"] = "47000"
@@ -160,9 +165,7 @@ def macbookpro11_5() -> tuple[dict, dict]:
     f[f"{drm}/card0-eDP-1/status"] = "connected"
     f[f"{drm}/card1-DP-1/status"] = "disconnected"
     f[f"{drm}/card1-HDMI-A-1/status"] = "disconnected"
-    f["sys/kernel/debug/vgaswitcheroo/switch"] = (
-        "0:IGD: :Off:0000:00:02.0\n1:DIS:+:Pwr:0000:01:00.0"
-    )
+    f["sys/kernel/debug/vgaswitcheroo/switch"] = "0:IGD: :Off:0000:00:02.0\n1:DIS:+:Pwr:0000:01:00.0"
     return f, links
 
 
@@ -171,7 +174,9 @@ def hp_8440p() -> tuple[dict, dict]:
     links: dict = {}
     _common(f, "Hewlett-Packard", "HP EliteBook 8440p", "10", efi=False)
     f["proc/cpuinfo"] = _cpuinfo(
-        "GenuineIntel", "Intel(R) Core(TM) i5 CPU       M 540  @ 2.53GHz", 4,
+        "GenuineIntel",
+        "Intel(R) Core(TM) i5 CPU       M 540  @ 2.53GHz",
+        4,
         "fpu vme msr pae constant_tsc est tm2 ssse3 sse4_1 sse4_2 aes ida",
     )
     cpu = "sys/devices/system/cpu"
@@ -207,7 +212,9 @@ def acer_aspire_v7() -> tuple[dict, dict]:
     links: dict = {}
     _common(f, "Acer", "Aspire V7-482PG", "10", efi=True)
     f["proc/cpuinfo"] = _cpuinfo(
-        "GenuineIntel", "Intel(R) Core(TM) i5-4200U CPU @ 1.60GHz", 4,
+        "GenuineIntel",
+        "Intel(R) Core(TM) i5-4200U CPU @ 1.60GHz",
+        4,
         "fpu vme msr pae constant_tsc est tm2 ssse3 sse4_1 sse4_2 aes avx avx2 rapl",
     )
     cpu = "sys/devices/system/cpu"
@@ -215,9 +222,14 @@ def acer_aspire_v7() -> tuple[dict, dict]:
     f[f"{cpu}/cpu0/cpufreq/scaling_governor"] = "powersave"
     f[f"{cpu}/cpu0/cpufreq/scaling_available_governors"] = "performance powersave"
     f[f"{cpu}/intel_pstate/no_turbo"] = "0"
-    _rapl(f, [("intel-rapl:0", "package-0", 262143328850),
-              ("intel-rapl:0:0", "core", 262143328850),
-              ("intel-rapl:0:1", "uncore", 262143328850)])
+    _rapl(
+        f,
+        [
+            ("intel-rapl:0", "package-0", 262143328850),
+            ("intel-rapl:0:0", "core", 262143328850),
+            ("intel-rapl:0:1", "uncore", 262143328850),
+        ],
+    )
     hw = "sys/class/hwmon"
     f[f"{hw}/hwmon0/name"] = "acpitz"
     f[f"{hw}/hwmon0/temp1_input"] = "45000"
@@ -231,8 +243,7 @@ def acer_aspire_v7() -> tuple[dict, dict]:
     _ac(f, "ACAD", 1)
     _battery(f, "BAT1", 76, "Charging")
     _pci(f, links, "0000:00:02.0", "0x8086", "0x0a16", "0x030000", "i915", boot_vga="1")
-    _pci(f, links, "0000:01:00.0", "0x10de", "0x0fe4", "0x030200", "nouveau",
-         runtime="suspended")
+    _pci(f, links, "0000:01:00.0", "0x10de", "0x0fe4", "0x030200", "nouveau", runtime="suspended")
     _pci(f, links, "0000:02:00.0", "0x168c", "0x0036", "0x028000", "ath9k")
     f["sys/class/drm/card0-eDP-1/status"] = "connected"
     f["sys/class/drm/card0-HDMI-A-1/status"] = "disconnected"
@@ -243,8 +254,7 @@ def qemu_vm() -> tuple[dict, dict]:
     f: dict = {}
     links: dict = {}
     _common(f, "QEMU", "Standard PC (Q35 + ICH9, 2009)", "1", efi=False)
-    f["proc/cpuinfo"] = _cpuinfo("AuthenticAMD", "QEMU Virtual CPU version 2.5+", 2,
-                                 "fpu vme msr pae hypervisor")
+    f["proc/cpuinfo"] = _cpuinfo("AuthenticAMD", "QEMU Virtual CPU version 2.5+", 2, "fpu vme msr pae hypervisor")
     _pci(f, links, "0000:00:01.0", "0x1234", "0x1111", "0x030000", "bochs-drm", boot_vga="1")
     _pci(f, links, "0000:00:02.0", "0x1af4", "0x1000", "0x020000", "virtio-pci")
     return f, links
@@ -254,8 +264,9 @@ def thinkpad_amd() -> tuple[dict, dict]:
     f: dict = {}
     links: dict = {}
     _common(f, "LENOVO", "21A0CTO1WW", "10", efi=True)
-    f["proc/cpuinfo"] = _cpuinfo("AuthenticAMD", "AMD Ryzen 7 PRO 5850U with Radeon Graphics",
-                                 16, "fpu vme msr pae constant_tsc rapl cpb")
+    f["proc/cpuinfo"] = _cpuinfo(
+        "AuthenticAMD", "AMD Ryzen 7 PRO 5850U with Radeon Graphics", 16, "fpu vme msr pae constant_tsc rapl cpb"
+    )
     cpu = "sys/devices/system/cpu"
     f[f"{cpu}/cpu0/cpufreq/scaling_driver"] = "amd-pstate-epp"
     f[f"{cpu}/cpu0/cpufreq/scaling_governor"] = "powersave"

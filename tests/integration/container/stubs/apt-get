@@ -1,0 +1,45 @@
+#!/bin/bash
+# TEST STUB (container tier, ADR-014) — never installed on a real system.
+# Records every call. "install" registers the packages in the real dpkg
+# database (so dpkg-query reports them installed) and adds the systemd unit
+# files those packages ship. Nothing is downloaded; there is no network use.
+set -euo pipefail
+echo "apt-get $*" >>/var/log/stub-calls.log
+if [[ -n ${STUB_APT_SLEEP:-} ]]; then sleep "$STUB_APT_SLEEP"; fi
+if [[ -n ${STUB_APT_FAIL:-} ]]; then
+    echo "E: simulated failure" >&2
+    exit 100
+fi
+cmd='' pkgs=()
+for a in "$@"; do
+    case $a in
+        update | install | remove | purge) cmd=$a ;;
+        -* | *=*) ;;
+        *) [[ -n $cmd ]] && pkgs+=("$a") ;;
+    esac
+done
+[[ $cmd == install ]] || exit 0
+unit() { # unit NAME [WANTEDBY]
+    local f=/usr/lib/systemd/system/$1
+    [[ -e $f ]] && return 0
+    mkdir -p "${f%/*}"
+    printf '[Unit]\nDescription=stub %s\n[Service]\nExecStart=/bin/true\n[Install]\nWantedBy=%s\n' \
+        "$1" "${2:-multi-user.target}" >"$f"
+}
+for p in "${pkgs[@]}"; do
+    if [[ $(dpkg-query -W -f='${db:Status-Status}' "$p" 2>/dev/null || true) != installed ]]; then
+        printf '\nPackage: %s\nStatus: install ok installed\nPriority: optional\nSection: misc\nMaintainer: stub <stub@invalid>\nArchitecture: all\nVersion: 0-dsi-stub\nDescription: container-tier test stub\n' \
+            "$p" >>/var/lib/dpkg/status
+    fi
+    case $p in
+        openssh-server) unit ssh.service && unit ssh.socket sockets.target ;;
+        nftables) unit nftables.service sysinit.target ;;
+        tlp) unit tlp.service ;;
+        mbpfan) unit mbpfan.service ;;
+        smartmontools) unit smartmontools.service ;;
+        unattended-upgrades) unit unattended-upgrades.service ;;
+        docker.io | docker-ce) unit docker.service ;;
+        tailscale) unit tailscaled.service ;;
+        lm-sensors) unit lm-sensors.service ;;
+    esac
+done

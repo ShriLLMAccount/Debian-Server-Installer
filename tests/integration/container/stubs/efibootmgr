@@ -1,0 +1,5 @@
+#!/bin/bash
+# TEST STUB (container tier): records that efibootmgr was EXECUTED. DSI must never
+# run it during provisioning; scenario.sh fails if this line appears.
+echo "EXEC efibootmgr $*" >>/var/log/stub-calls.log
+exit 0

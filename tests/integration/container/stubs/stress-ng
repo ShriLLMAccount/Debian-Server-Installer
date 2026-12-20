@@ -1,0 +1,5 @@
+#!/bin/bash
+# TEST STUB (container tier): records that stress-ng was EXECUTED. DSI must never
+# run it during provisioning; scenario.sh fails if this line appears.
+echo "EXEC stress-ng $*" >>/var/log/stub-calls.log
+exit 0

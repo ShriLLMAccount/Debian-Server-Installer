@@ -233,3 +233,16 @@ begin() { state_begin_run "bats $BATS_TEST_NAME" 2>/dev/null; }
     printf 'k\n' | ensure_file /home/alice/.ssh/authorized_keys 0600 alice:alice
     [[ $(stat -c %u:%g "$R/home/alice/.ssh/authorized_keys") == 4321:4321 ]]
 }
+
+@test "directory permission changes are journalled and reverted by rollback" {
+    mkdir -m 0750 "$R/etc/dsi"
+    begin
+    run1=$DSI_RUN_ID
+    ensure_dir /etc/dsi 0755
+    [[ $(stat -c %a "$R/etc/dsi") == 755 ]]
+    grep -qP '\tdir_meta\t/etc/dsi\t750 ' "$DSI_RUN_DIR/journal.tsv"
+    state_end_run success
+    begin
+    state_rollback_run "$run1" 2>/dev/null
+    [[ $(stat -c %a "$R/etc/dsi") == 750 ]]
+}

@@ -1,0 +1,55 @@
+# Automated tests on free GitHub-hosted runners (ADR-014 tiers static,
+# unit-mocked, container). No schedule, no self-triggering, read-only token.
+# The QEMU tier needs nested virtualisation/long runtimes and is run manually
+# (tests/virtual-machine/README.md); physical validation is never automated.
+name: ci
+
+on:
+  push:
+    branches: ["**"]
+    # Documentation-only commits do not spend runner minutes.
+    paths-ignore: ["docs/**", "**/*.md"]
+  pull_request:
+    paths-ignore: ["docs/**", "**/*.md"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  static-and-unit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      # Supply chain: pin this action to a full commit SHA after reviewing it.
+      - uses: actions/checkout@v4
+      - name: Install test tools (Ubuntu archive + pinned PyPI versions)
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends \
+            shellcheck bats nftables stress-ng xorriso isolinux syslinux-common \
+            mtools dosfstools cpio openssh-client
+          python3 -m pip install --user --quiet ruff==0.16.9 black==26.5.1 pytest==9.1.1
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Static checks
+        run: scripts/run-tests.sh --lint
+      - name: Unit tests (as root for nft -c and ownership tests; disposable runner)
+        run: sudo env "PATH=$PATH" bats tests/unit
+      - name: Python tests
+        run: python3 -m pytest -q tests/python
+      - name: ISO remaster integration (synthetic ISO, no device writes)
+        run: bats tests/integration/iso_remaster.bats
+
+  debian13-container:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install bats
+        run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends bats openssh-client
+      - name: Debian 13 container scenarios (network disabled inside the containers)
+        run: bats tests/integration/container.bats
