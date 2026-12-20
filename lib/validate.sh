@@ -269,6 +269,21 @@ v_mirror_host() {
     return 0
 }
 
+# Empty, or http://host[:port][/] (the installer's APT proxy).
+v_proxy_url() {
+    local v=$1 port
+    [[ -z $v ]] && return 0
+    if [[ $v =~ ^http://([a-z0-9.-]+|\[[0-9a-fA-F:]+\])(:([0-9]{1,5}))?/?$ ]]; then
+        port=${BASH_REMATCH[3]:-80}
+        if ((port >= 1 && port <= 65535)); then
+            [[ ${BASH_REMATCH[1]} == \[* ]] && return 0
+            v_domain "${BASH_REMATCH[1]}" && return 0
+        fi
+    fi
+    _verr "must be empty or http://host[:port]/ (no credentials, no path)"
+    return 1
+}
+
 v_pkglist() {
     local v=$1 p
     for p in $v; do
@@ -376,6 +391,7 @@ validate_type() {
         keymap) v_keymap "$value" ;;
         hostlist) v_hostlist "$value" ;;
         mirror_host) v_mirror_host "$value" ;;
+        proxy_url) v_proxy_url "$value" ;;
         pkglist) v_pkglist "$value" ;;
         password_hash) v_password_hash "$value" ;;
         ifname) v_ifname "$value" ;;

@@ -1,0 +1,23 @@
+# Installed by the DSI installer (late command). Runs `dsi apply` once after
+# installation; /var/lib/dsi/firstboot.done is written after success or after
+# three failed attempts (counted across retries and reboots), which stops
+# further runs. Logs: journalctl -u dsi-firstboot
+[Unit]
+Description=DSI first-boot provisioning
+Wants=network-online.target
+After=network-online.target time-sync.target
+ConditionPathExists=!/var/lib/dsi/firstboot.done
+ConditionPathExists=/etc/dsi/dsi.conf
+
+[Service]
+Type=oneshot
+ExecStart=/opt/debian-server-installer/bin/dsi apply --unattended --yes --firstboot --config /etc/dsi/dsi.conf
+TimeoutStartSec=2h
+# Retry transient failures (e.g. network not ready); dsi stops after 3 attempts.
+Restart=on-failure
+RestartSec=5min
+StandardOutput=journal+console
+StandardError=journal+console
+
+[Install]
+WantedBy=multi-user.target

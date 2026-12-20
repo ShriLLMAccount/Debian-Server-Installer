@@ -1,0 +1,267 @@
+# DSI configuration example — generated from configuration/schema.conf by
+# scripts/dev/gen-config-example.py; do not edit by hand.
+#
+# Copy to /etc/dsi/dsi.conf (mode 0600) and uncomment what you need. Settings
+# not given here come from the hardware profile, then the defaults shown.
+# Format: KEY=VALUE, one per line; quote values with spaces. The file is parsed
+# and validated, never executed as shell code. Never put secrets here except a
+# password *hash* (INSTALL_USER_PASSWORD_HASH): no Wi-Fi passwords, private keys
+# or Tailscale auth keys.
+#
+# Required for the installer (build-iso.sh): BASE_HOSTNAME and BASE_ADMIN_USER.
+
+# --- General -----------------------------------------------------------------
+# Hardware profile directory name, or auto to detect from DMI [profile]
+#DSI_PROFILE=auto
+# Allow provisioning a system that is not Debian 13 (testing only) [bool]
+#DSI_ALLOW_UNSUPPORTED_OS=false
+# Continue with independent modules after a module fails [bool]
+#DSI_KEEP_GOING=false
+
+# --- Base system (also used by the installer) --------------------------------
+# Apply the base module [bool]
+#BASE_ENABLE=true
+# Short host name (RFC 1123 label); empty = keep the current host name (required by the installer) [hostname_or_empty]
+#BASE_HOSTNAME=""
+# DNS domain (optional) [domain]
+#BASE_DOMAIN=""
+# Set the host name and the 127.0.1.1 entry in /etc/hosts [bool]
+#BASE_MANAGE_HOSTNAME=true
+# Administrative login user (member of the sudo group); empty = do not manage a user (required by the installer) [username_or_empty]
+#BASE_ADMIN_USER=""
+# File with SSH public keys to install for the admin user [abspath_or_empty]
+#BASE_ADMIN_SSH_AUTHORIZED_KEYS_FILE=""
+# Time zone name [timezone]
+#BASE_TIMEZONE=Etc/UTC
+# System locale [locale]
+#BASE_LOCALE=en_US.UTF-8
+# Console/XKB keyboard layout [keymap]
+#BASE_KEYMAP=us
+# NTP servers for systemd-timesyncd (empty = Debian defaults) [hostlist]
+#BASE_NTP_SERVERS=""
+# Install essential administration tools [bool]
+#BASE_ADMIN_TOOLS=true
+# Additional Debian packages to install [pkglist]
+#BASE_EXTRA_PACKAGES=""
+# Allow the admin user to use sudo without a password (not recommended) [bool]
+#BASE_SUDO_NOPASSWD=false
+
+# --- Fresh installation (installer/generate-preseed.sh) ----------------------
+# Target disk for the installer, or auto (installer asks when ambiguous) [disk]
+#INSTALL_DISK=auto
+# Partitioning method [enum:regular,lvm]
+#INSTALL_PARTITION_METHOD=regular
+# partman-auto recipe [enum:atomic,home,multi]
+#INSTALL_PARTITION_RECIPE=atomic
+# Full name of the admin user [text]
+#INSTALL_USER_FULLNAME="Server Administrator"
+# Crypt hash for the admin user; empty = installer prompts [password_hash]
+#INSTALL_USER_PASSWORD_HASH=""
+# Debian mirror host [mirror_host]
+#INSTALL_MIRROR_HOST=deb.debian.org
+# Debian mirror directory [abspath]
+#INSTALL_MIRROR_DIR=/debian
+# HTTP proxy for the installer's APT downloads (empty = none; no credentials) [proxy_url]
+#INSTALL_HTTP_PROXY=""
+# DNS domain of the installed system (empty = none) [domain]
+#INSTALL_DOMAIN=""
+# Network interface used by the installer [ifname]
+#INSTALL_NETWORK_INTERFACE=auto
+# Also install GRUB to the removable EFI path (Apple, quirky firmware) [bool]
+#INSTALL_EFI_REMOVABLE=false
+# Apply Debian security updates during installation [bool]
+#INSTALL_SECURITY_UPDATES=true
+# Run dsi apply automatically on first boot [bool]
+#INSTALL_FIRSTBOOT_PROVISION=true
+# Power off instead of rebooting when installation ends (VM tests) [bool]
+#INSTALL_POWEROFF_AT_END=false
+
+# --- Networking ---------------------------------------------------------------
+# Apply the networking module [bool]
+#NETWORK_ENABLE=true
+# Rewrite /etc/network/interfaces (off = keep current configuration) [bool]
+#NETWORK_MANAGE=false
+# Wired interface for managed DHCP configuration [ifname]
+#NETWORK_INTERFACE=auto
+# Wi-Fi interface for managed configuration [ifname]
+#NETWORK_WIFI_INTERFACE=auto
+# Install firmware packages for detected network controllers [bool]
+#NETWORK_INSTALL_FIRMWARE=true
+# Install wpasupplicant, iw and wireless-regdb [bool]
+#NETWORK_WIFI_TOOLS=true
+
+# --- SSH ----------------------------------------------------------------------
+# Apply the ssh module [bool]
+#SSH_ENABLE=true
+# SSH listening port [port]
+#SSH_PORT=22
+# Password authentication; auto = disable only when the admin user has a valid public key [enum:auto,yes,no]
+#SSH_PASSWORD_AUTH=auto
+# Root login over SSH [enum:no,prohibit-password]
+#SSH_PERMIT_ROOT_LOGIN=no
+# Restrict SSH logins to these users (empty = no restriction) [userlist]
+#SSH_ALLOW_USERS=""
+# MaxAuthTries [int:1:10]
+#SSH_MAX_AUTH_TRIES=4
+# AllowTcpForwarding [enum:yes,no,local]
+#SSH_TCP_FORWARDING=local
+
+# --- Firewall -----------------------------------------------------------------
+# Apply the nftables firewall module [bool]
+#FIREWALL_ENABLE=true
+# Networks allowed to reach SSH, or any [cidr_list]
+#FIREWALL_SSH_SOURCES=any
+# Additional inbound TCP ports [portlist]
+#FIREWALL_ALLOW_TCP_PORTS=""
+# Additional inbound UDP ports [portlist]
+#FIREWALL_ALLOW_UDP_PORTS=""
+# Accept ICMP echo requests [bool]
+#FIREWALL_ALLOW_PING=true
+# Accept mDNS (UDP 5353) [bool]
+#FIREWALL_ALLOW_MDNS=false
+# Accept all input on tailscale0 when Tailscale is enabled [bool]
+#FIREWALL_TRUST_TAILSCALE=true
+# Log dropped packets (rate limited) [bool]
+#FIREWALL_LOG_DROPS=false
+# Seconds before an unconfirmed firewall change made over SSH is reverted [int:30:3600]
+#FIREWALL_CONFIRM_TIMEOUT=180
+
+# --- Updates ------------------------------------------------------------------
+# Apply the updates module [bool]
+#UPDATES_ENABLE=true
+# Install Debian security updates automatically (no release upgrades) [bool]
+#UPDATES_UNATTENDED_SECURITY=true
+# Never install kernel packages automatically [bool]
+#UPDATES_EXCLUDE_KERNEL=true
+# Allow unattended-upgrades to reboot [bool]
+#UPDATES_AUTO_REBOOT=false
+
+# --- Tailscale ----------------------------------------------------------------
+# Install Tailscale (never joins a tailnet automatically) [bool]
+#TAILSCALE_ENABLE=false
+# Expected OpenPGP fingerprint of the Tailscale repository key (verify before first use) [fingerprint]
+#TAILSCALE_REPO_KEY_FINGERPRINT=2596A99EAAB33821893C0A79458CA832957F5868
+
+# --- Headless operation -------------------------------------------------------
+# Apply the headless module [bool]
+#HEADLESS_ENABLE=true
+# Disable suspend and hibernation [bool]
+#HEADLESS_DISABLE_SLEEP=true
+# Action when the lid closes [enum:keep,ignore,lock,poweroff]
+#HEADLESS_LID_SWITCH=ignore
+# Ignore the power key (default: power key still shuts down) [bool]
+#HEADLESS_IGNORE_POWER_KEY=false
+# Console blanking on tty1: -1 keep kernel default, 0 never blank, N minutes [int:-1:60]
+#HEADLESS_CONSOLE_BLANK_MINUTES=-1
+
+# --- Power management ---------------------------------------------------------
+# Apply the power module [bool]
+#POWER_ENABLE=true
+# Use TLP as the owner of power tunables [bool]
+#POWER_TLP_ENABLE=true
+# CPU Turbo Boost / boost [enum:keep,enabled,disabled]
+#POWER_TURBO=keep
+# CPU frequency governor [enum:keep,powersave,performance,schedutil,ondemand,conservative]
+#POWER_CPU_GOVERNOR=keep
+# Energy-performance preference (HWP/EPP CPUs) [enum:keep,performance,balance_performance,balance_power,power]
+#POWER_CPU_EPP=keep
+# PCIe ASPM policy (TLP) [enum:keep,default,performance,powersave,powersupersave]
+#POWER_PCIE_ASPM=keep
+# PCIe runtime PM on AC (on = always powered, auto = allow suspend) [enum:keep,on,auto]
+#POWER_RUNTIME_PM=keep
+# Drivers excluded from runtime PM [driver_list]
+#POWER_RUNTIME_PM_DENYLIST_DRIVERS="mei_me nouveau radeon amdgpu xhci_hcd"
+# USB autosuspend (off protects USB network adapters) [enum:keep,on,off]
+#POWER_USB_AUTOSUSPEND=off
+# Wi-Fi power saving [enum:keep,on,off]
+#POWER_WIFI_POWERSAVE=off
+# Install PowerTOP for diagnostics (auto-tune is never run) [bool]
+#POWER_POWERTOP_INSTALL=true
+
+# --- Cooling ------------------------------------------------------------------
+# Apply the cooling module [bool]
+#COOLING_ENABLE=false
+# Fan control method (auto = mbpfan when applesmc fans exist) [enum:auto,mbpfan,none]
+#COOLING_METHOD=auto
+# mbpfan fan 1 minimum RPM (0 = hardware minimum) [int:0:10000]
+#COOLING_MBPFAN_MIN_FAN1_SPEED=0
+# mbpfan fan 1 maximum RPM (0 = hardware maximum) [int:0:10000]
+#COOLING_MBPFAN_MAX_FAN1_SPEED=0
+# mbpfan fan 2 minimum RPM (0 = hardware minimum) [int:0:10000]
+#COOLING_MBPFAN_MIN_FAN2_SPEED=0
+# mbpfan fan 2 maximum RPM (0 = hardware maximum) [int:0:10000]
+#COOLING_MBPFAN_MAX_FAN2_SPEED=0
+# mbpfan low_temp (degrees C) [int:30:90]
+#COOLING_MBPFAN_LOW_TEMP=63
+# mbpfan high_temp (degrees C) [int:35:95]
+#COOLING_MBPFAN_HIGH_TEMP=66
+# mbpfan max_temp (degrees C) [int:40:100]
+#COOLING_MBPFAN_MAX_TEMP=86
+# mbpfan polling interval (seconds) [int:1:60]
+#COOLING_MBPFAN_POLLING_INTERVAL=1
+
+# --- Battery ------------------------------------------------------------------
+# Apply the battery module [bool]
+#BATTERY_ENABLE=true
+# Charge limit method (auto = kernel sysfs thresholds when supported) [enum:auto,sysfs,apple-smc,none]
+#BATTERY_METHOD=auto
+# Stop charging at this percentage (100 = no limit) [int:20:100]
+#BATTERY_CHARGE_STOP=80
+# Start charging below this percentage (0 = do not set) [int:0:99]
+#BATTERY_CHARGE_START=0
+# Explicit opt-in to direct Apple SMC writes (BCLM/BFCL) [bool]
+#BATTERY_APPLE_SMC_ENABLE=false
+# Allow SMC writes on MacBook models other than those listed as validated [bool]
+#BATTERY_APPLE_SMC_ALLOW_UNVALIDATED_MODEL=false
+
+# --- GPU ----------------------------------------------------------------------
+# Apply the gpu module (reporting only unless GPU_DGPU_POWER=off) [bool]
+#GPU_ENABLE=true
+# Power down the inactive discrete GPU via vga_switcheroo [enum:keep,off]
+#GPU_DGPU_POWER=keep
+# Allow dGPU power-down while an external display is connected [bool]
+#GPU_DGPU_ALLOW_WITH_EXTERNAL_DISPLAY=false
+
+# --- Monitoring ---------------------------------------------------------------
+# Apply the monitoring module [bool]
+#MONITORING_ENABLE=true
+# Minutes between monitoring snapshots [int:1:1440]
+#MONITORING_SNAPSHOT_INTERVAL_MIN=5
+# Days of snapshot logs to keep [int:1:3650]
+#MONITORING_RETENTION_DAYS=30
+# Enable smartd disk health monitoring [bool]
+#MONITORING_SMARTD=true
+# Run the RAPL CPU energy logger when RAPL is available [bool]
+#MONITORING_RAPL_ENABLE=true
+# RAPL internal sampling interval (seconds) [int:1:30]
+#MONITORING_RAPL_SAMPLE_SECONDS=5
+# Days of RAPL minute records to keep [int:1:3650]
+#MONITORING_RAPL_RETENTION_DAYS=400
+# Per-domain average power above this is treated as invalid [int:10:2000]
+#MONITORING_RAPL_MAX_PLAUSIBLE_WATTS=400
+
+# --- Diagnostics --------------------------------------------------------------
+# Install diagnostic tools (stress tests are never run automatically) [bool]
+#DIAGNOSTICS_ENABLE=true
+# Thermal test: stop when the CPU package reaches this temperature [int:50:105]
+#THERMAL_CPU_CUTOFF_C=90
+# Thermal test: stop when the battery reaches this temperature [int:30:60]
+#THERMAL_BATTERY_CUTOFF_C=45
+# Thermal test: require AC power [bool]
+#THERMAL_REQUIRE_AC=true
+# Thermal test battery sensor (auto, none, label:TB0T, chip:...) [sensor]
+#THERMAL_BATTERY_SENSOR=auto
+# Thermal test sampling interval (seconds) [int:1:60]
+#THERMAL_SAMPLE_SECONDS=2
+
+# --- Containers ---------------------------------------------------------------
+# Install Docker Engine and Compose (no workloads are deployed) [bool]
+#CONTAINERS_ENABLE=false
+# Package source: Debian archive or Docker's repository [enum:debian,docker-ce]
+#CONTAINERS_SOURCE=debian
+# Expected fingerprint of Docker's repository key [fingerprint]
+#CONTAINERS_DOCKER_CE_KEY_FINGERPRINT=9DC858229FC7DD38854AE2D88D81803C0EBFCD88
+# Add the admin user to the docker group (root-equivalent) [bool]
+#CONTAINERS_ADD_ADMIN_TO_DOCKER_GROUP=false
+# Configure json-file log rotation in daemon.json [bool]
+#CONTAINERS_LOG_ROTATION=true

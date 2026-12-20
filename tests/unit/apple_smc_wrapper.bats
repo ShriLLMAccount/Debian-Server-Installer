@@ -3,6 +3,8 @@
 # The SMC helper, systemctl and modprobe are replaced by stubs that record
 # calls; no real SMC access happens.
 
+load ../helpers/common
+
 setup() {
     REPO=$(cd "$BATS_TEST_DIRNAME/../.." && pwd)
     W=$REPO/scripts/dsi-apple-smc-charge-limit
@@ -72,7 +74,7 @@ assert_restored() {
     grep -q '^BCLM=100$' "$T/state/apple-smc-original.env"
     grep -q '^BFCL=100$' "$T/state/apple-smc-original.env"
     grep -q 'modprobe -r applesmc' "$T/calls"
-    ! grep -q 'modprobe -f\|modprobe -rf\|--force' "$T/calls"
+    refute_grep 'modprobe -f\|modprobe -rf\|--force' "$T/calls"
     assert_restored
 }
 
@@ -82,7 +84,7 @@ assert_restored() {
     run "$W" apply
     [ "$status" -eq 0 ]
     [[ $output == *"already set"* ]]
-    ! grep -q 'tool set' "$T/calls"
+    refute_grep 'tool set' "$T/calls"
     assert_restored
 }
 
@@ -124,7 +126,7 @@ assert_restored() {
     run "$W" apply
     [ "$status" -ne 0 ]
     [[ $output == *"cannot be unloaded safely"* ]]
-    ! grep -q 'tool set' "$T/calls"
+    refute_grep 'tool set' "$T/calls"
     [ "$(cat "$T/mbpfan")" = active ]
 }
 
@@ -148,7 +150,7 @@ assert_restored() {
     run "$W" apply
     [ "$status" -ne 0 ]
     [[ $output == *"not an Apple MacBook"* ]]
-    ! grep -q 'tool\|modprobe' "$T/calls"
+    refute_grep 'tool\|modprobe' "$T/calls"
 }
 
 @test "refuses an unvalidated MacBook model unless allowed" {
@@ -167,7 +169,7 @@ assert_restored() {
     run "$W" apply
     [ "$status" -ne 0 ]
     [[ $output == *"lockdown"* ]]
-    ! grep -q 'tool\|modprobe' "$T/calls"
+    refute_grep 'tool\|modprobe' "$T/calls"
 }
 
 @test "refuses when the helper checksum does not match" {
@@ -175,7 +177,7 @@ assert_restored() {
     run "$W" apply
     [ "$status" -ne 0 ]
     [[ $output == *"checksum mismatch"* ]]
-    ! grep -q 'modprobe' "$T/calls"
+    refute_grep 'modprobe' "$T/calls"
 }
 
 @test "rejects limits outside 20..100" {

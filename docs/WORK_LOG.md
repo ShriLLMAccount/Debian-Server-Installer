@@ -130,3 +130,42 @@ and the Tailscale/Docker key fingerprints need verification on a networked
 Debian host (both fail closed on mismatch).
 
 **Next:** installer (task 5), then bash unit/integration tests and CI (task 6).
+
+## 2026-12-20 05:20 — Task 5: Fresh-install installer (completed, VM boot pending)
+
+**Changes made:** `installer/` — `lib.sh` (config loading for the build host,
+installed-config rendering), `generate-preseed.sh` (interactive mode never
+pre-confirms partitioning; VM-test mode does, behind the guard),
+`build-iso.sh` (ISO remaster with extra initrd, `/dsi` payload, BIOS+UEFI
+menu entries, md5sum update, boot records replayed), `d-i/dsi-vm-guard.sh`
+(QEMU DMI + hypervisor + disposable-serial + no-physical-disk checks),
+`d-i/late-command.sh` (copies DSI, config, keys; enables first boot),
+`write-usb.sh` (guarded, typed confirmation, refuses VM-test media).
+`services/dsi-firstboot.service`; `bootstrap.sh` (Pathway B install);
+`lib/load.sh` (configuration loading shared by `dsi` and the installer);
+`proxy_url` type and `INSTALL_HTTP_PROXY`/`INSTALL_DOMAIN` keys;
+`configuration/dsi.conf.example` generated from the schema by
+`scripts/dev/gen-config-example.py` (`--check` for drift);
+`tests/helpers/common.bash` (negative assertions); `docs/INSTALLATION.md`.
+
+**Tests executed:**
+- `tests/integration/iso_remaster.bats`: 33/33 pass (container tier: a
+  synthetic ISO with real isolinux/EFI boot records is remastered and
+  inspected; guard run against simulated /sys and /proc; write-usb refusals).
+- `tests/unit/apple_smc_wrapper.bats`: 16/16 pass after the assertion fix.
+- `bootstrap.sh` installed into a scratch prefix twice (copy, `.previous`,
+  no world-writable files, no tests/, `-- version` hand-over).
+- ShellCheck clean on all new scripts; ruff/black clean.
+
+**Bugs found and fixed:** bats tests used `! grep ...`, which can never fail
+a test (bash errexit ignores negated commands) — 6 assertions in the SMC
+suite were silently ineffective; replaced by `refute_grep`/
+`refute_directive`. The suite still passes, so no hidden defect was masked.
+
+**Not tested:** booting the medium (no Debian mirror access yet); the
+interactive partitioning flow; `write-usb.sh` writing a real device;
+`passwd/user-password-crypted` `!` in VM-test mode.
+
+**Next:** commit; task 6 (bash unit tests, Debian container tests, QEMU
+harness, `scripts/run-tests.sh`, CI); then request mirror access for a real
+Debian 13 VM installation.
