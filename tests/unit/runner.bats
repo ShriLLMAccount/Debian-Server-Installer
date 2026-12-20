@@ -265,3 +265,12 @@ pending_run_ssh() {
     run dsi rollback --last
     [[ $status != 0 && $output == *"no run left to roll back"* ]]
 }
+
+@test "rollback --run accepts every run id form that dsi creates, and nothing else" {
+    run dsi rollback --run 19990101T000000Z-0000001.1 # same second and PID as another run
+    [[ $status != 0 && $output != *"invalid run id"* && $output == *"no such run"* ]]
+    for bad in '19990101T000000Z-1;x' '../19990101T000000Z-1' '19990101T000000Z-1.' '19990101T000000Z-1.1.1'; do
+        run dsi rollback --run "$bad"
+        [[ $status != 0 && $output == *"invalid run id"* ]]
+    done
+}

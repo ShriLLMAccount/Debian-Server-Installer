@@ -194,6 +194,21 @@ begin() { state_begin_run "bats $BATS_TEST_NAME" 2>/dev/null; }
     [[ -z $(state_last_revertible_run) ]]
 }
 
+@test "run ids started in the same second list in start order" {
+    # PIDs grow across a digit boundary: as plain text "1003" sorts before "998".
+    a=$(_state_run_base 998) b=$(_state_run_base 1003) c=$(_state_run_base 4194304)
+    [[ $a =~ ^[0-9]{8}T[0-9]{6}Z-0000998$ && $b == *-0001003 && $c == *-4194304 ]]
+    if [[ ${a%-*} == "${b%-*}" ]]; then # same second (not across a second boundary)
+        [[ $a < $b ]]
+    fi
+    mkdir -p "$DSI_STATE_DIR/runs/${a%-*}-0000998" "$DSI_STATE_DIR/runs/${a%-*}-0001003" \
+        "$DSI_STATE_DIR/runs/${a%-*}-0001003.1"
+    run state_list_runs
+    [[ ${lines[0]} == *-0000998\ * && ${lines[1]} == *-0001003\ * && ${lines[2]} == *-0001003.1\ * ]]
+    begin
+    [[ $DSI_RUN_ID =~ ^[0-9]{8}T[0-9]{6}Z-[0-9]{7}(\.[0-9]+)?$ ]]
+}
+
 @test "rollback refuses the current run and unknown runs" {
     begin
     run state_rollback_run "$DSI_RUN_ID"

@@ -18,6 +18,11 @@ DSI_RUN_DIR="${DSI_RUN_DIR:-}"
 
 _state_ts() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 
+# _state_run_base PID — a new run's id: UTC second, then the PID padded to 7
+# digits (the kernel's largest pid_max is 4194304), so that runs started in
+# the same second still list in start order (by text, "1003" < "998").
+_state_run_base() { printf '%s-%07d' "$(date -u +%Y%m%dT%H%M%SZ)" "$1"; }
+
 # state_begin_run "command line"
 state_begin_run() {
     local cmdline=$1
@@ -31,7 +36,7 @@ state_begin_run() {
     # Never reuse a run directory (same second and PID, e.g. a rollback run
     # started by the process that just finished a run).
     local base n=0
-    base="$(date -u +%Y%m%dT%H%M%SZ)-$$"
+    base=$(_state_run_base "$$")
     DSI_RUN_ID=$base
     until mkdir -- "$DSI_STATE_DIR/runs/$DSI_RUN_ID" 2>/dev/null; do
         n=$((n + 1))

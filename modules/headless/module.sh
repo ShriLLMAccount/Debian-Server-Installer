@@ -40,13 +40,21 @@ _headless_reload_logind() {
     fi
 }
 
-# Unmask sleep targets that DSI masked earlier (never ones the admin masked).
+# The last mask or unmask of UNIT journalled for this module, in run order
+# (a rollback journals its unmask too): unit_mask, unit_unmask or nothing.
+_headless_last_mask_event() {
+    state_journal_for_module headless |
+        awk -F'\t' -v u="$1" '($3 == "unit_mask" || $3 == "unit_unmask") && $4 == u { last = $3 } END { print last }'
+}
+
+# Unmask sleep targets that DSI masked (never ones the admin masked). A mask
+# counts as DSI's only while DSI's last event for the unit is that mask: after
+# DSI unmasked it (apply or rollback), a mask present now is the admin's.
 _headless_unmask_ours() {
-    local t line
+    local t
     for t in "${SLEEP_TARGETS[@]}"; do
         [[ $(svc_state "$t") == masked ]] || continue
-        line=$(state_journal_for_module headless | awk -F'\t' -v u="$t" '$3 == "unit_mask" && $4 == u' | head -n1)
-        if [[ -n $line ]]; then
+        if [[ $(_headless_last_mask_event "$t") == unit_mask ]]; then
             svc_unmask "$t"
         else
             log_skip "$t is masked but not by DSI; leaving it"

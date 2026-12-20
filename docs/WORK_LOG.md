@@ -596,3 +596,35 @@ origins remain (Debian's file alone gives three); kernel blacklist
 unchanged. `dsi verify` reports any other origin. New
 `tests/unit/updates.bats` runs the real `apt-config`; the first test fails
 on the previous module.
+
+## 2026-12-20 21:25 — audit round 2: headless, base, configure, run ids
+
+No finding in `base` (sudoers drop-in checked with `visudo -cqf`; the
+`/etc/hosts` filter keeps the DSI block, whose marker matches
+`# BEGIN DSI hostname *`) or in `dsi configure` (no schema type accepts a
+quote character, so the wizard cannot write a line the parser refuses;
+checked by running every type against eight quoted strings).
+
+**Bug 33 (headless):** `_headless_unmask_ours` treated a sleep target as
+DSI-masked if any headless journal entry had ever masked it. Reproduced
+under `--root`: apply with sleep disabled, `rollback --last`, admin runs
+`systemctl mask suspend.target`, apply with `HEADLESS_DISABLE_SLEEP=false`
+→ "unmasked suspend.target". The rollback journals its own unmask, so the
+module now uses DSI's last mask/unmask event per unit. New
+`tests/unit/headless.bats` (3 tests); the rollback case fails on the
+previous module, the other two pass on both.
+
+**Bug 34 (run order):** run ids `<second>-<PID>` sort as text, so runs in
+the same second invert when the PID gains a digit; shown by listing
+`...Z-998` and `...Z-1003` (1003 first). PIDs are now padded to 7 digits
+(`_state_run_base`); new state test.
+
+**Bug 35:** the `--run` validator refused `ID.N`, a form `state_begin_run`
+creates. Fixed; the new runner test fails on the old validator.
+
+`dsi remove` still restores the first recorded state even if the admin
+changed a unit later; that is its documented contract ("back to the state
+before DSI managed it"), so it is unchanged.
+
+Fast tier: PASS (128 bats, 125 pytest).
+

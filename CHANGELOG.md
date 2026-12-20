@@ -148,3 +148,15 @@ Bugs found by the test tiers before the first release candidate:
     (point-release updates), and DSI's file only commented on it. The list
     is now replaced by the Debian-Security origins, checked with the real
     `apt-config` parser, and `dsi verify` reports extra origins (audit).
+33. With `HEADLESS_DISABLE_SLEEP=false` the headless module unmasked a sleep
+    target whenever any earlier run had masked it, even when that run was
+    rolled back and the admin masked the target again afterwards. A mask
+    now counts as DSI's only while DSI's last journalled event for the unit
+    is that mask (audit).
+34. Run ids were `<UTC second>-<PID>` and runs list in text order, so two
+    runs started in the same second could list out of order (PID 1003
+    before 998). That order decides `rollback --last`, the state `dsi
+    remove` restores and the headless mask history. The PID is now padded
+    to 7 digits (audit).
+35. `dsi rollback --run` refused the `ID.N` run ids that DSI itself creates
+    for a second run in the same second and process (audit).
