@@ -206,7 +206,7 @@ machines passes (plus optional paths: Tailscale, containers, dGPU off, SMC).
 **Next:** commit; Debian 13 container integration tests (real apply paths
 under `--root` and in `debian:trixie`), `scripts/run-tests.sh`, CI workflow.
 
-## 2026-12-20 09:40 — Task 6: container tier, static checks, test runner, CI
+## 2026-12-20 06:18 — Task 6: container tier, static checks, test runner, CI
 
 **Changes made:**
 - `tests/integration/container.bats` + `tests/integration/container/`:
@@ -248,7 +248,7 @@ first push is observed).
 **Next:** commit/push; QEMU harness `tests/virtual-machine/`; request mirror
 access for a real Debian 13 installation in a VM.
 
-## 2026-12-20 10:30 — Remote-session safety net: three bugs fixed
+## 2026-12-20 06:39 — Remote-session safety net: three bugs fixed
 
 Found while designing the VM harness (which runs `sudo dsi ...` over SSH).
 
@@ -282,7 +282,7 @@ keeps the change; local and first-boot runs arm nothing. Container tier
 11/11, bats unit 98/98, pytest 99/99 (incl. 25 new relay tests), static all
 PASS.
 
-## 2026-12-20 11:20 — QEMU tier: harness, real Debian 13.8 medium, bug 14
+## 2026-12-20 07:13 — QEMU tier: harness, real Debian 13.8 medium, bug 14
 
 **Changes:** `tests/virtual-machine/run-vm-tests.sh` (BIOS/UEFI installs on
 a disposable qcow2 disk with serial DSI-DISPOSABLE-TEST-DISK, first-boot,
@@ -311,3 +311,34 @@ rewritten to match the code and the executed tests.
 
 **Next:** record BIOS run 2; UEFI run; tests/virtual-machine/README.md;
 audit pass; remaining user docs.
+
+Correction (07:25): the three headers above originally read 09:40, 10:30
+and 11:20, which were later than the container clock; they now carry the
+UTC times of the matching commits (88d31a7, 75080ac, 7261e2d).
+
+## 2026-12-20 07:25 — QEMU tier: bugs 15 and 16 from real BIOS runs
+
+**Bug 15 (installer, BIOS run 2):** the guest stopped at "[!!] Select your
+location". Preseeding `debian-installer/language` without `country` makes
+d-i ask for the location. `generate-preseed.sh` now preseeds language,
+country and locale together, derived from `INSTALL_LOCALE` (fallback
+en/US/en_US.UTF-8). The harness now recognises a waiting newt dialog
+(unchanged screen and installer log for 300 s), stops early and reports
+its title. (Commit a4e6d3c.)
+
+**Bug 16 (VM test harness, BIOS run 3):** the installer guard refused to
+partition: "/dev/vda serial 'DSI-DISPOSABLE-TEST-' is not the disposable
+test serial". virtio-blk carries at most 20 bytes of serial, so the
+24-character `DSI-DISPOSABLE-TEST-DISK` was truncated in the guest. The
+guard did the right thing; the constant was wrong, and the mocked guard
+tests could not see the limit. The serial is now `DSI-DISPOSABLE-TEST`
+(19 characters), defined once in `installer/lib.sh`, read by the harness,
+with a test enforcing the limit. While reviewing the generated preseed for
+further prompts, also preseeded `apt-setup/cdrom/set-first|set-next|
+set-failed=false` ("Scan extra installation media?"). (Commit a005afb.)
+
+**Lesson:** the mocked guard tests passed with a serial real hardware
+emulation can never deliver. Only the real-ISO run found it; recorded in
+TEST_RESULTS as an example of why the vm-debian tier matters.
+
+**Next:** BIOS run 4 (started 07:23), then UEFI; remaining docs; audit.
