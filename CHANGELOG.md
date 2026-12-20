@@ -86,3 +86,12 @@ Bugs found by the test tiers before the first release candidate:
 16. The VM disk serial was longer than virtio-blk's 20-byte limit, so the
     installer guard (correctly) refused the disposable disk (found by a real
     VM install).
+17. **Safety:** the automatic revert gave up at once if another dsi process
+    held the lock, and checked for a confirmation before taking it; it now
+    waits for the lock and decides under it (audit).
+18. `dsi confirm` could stop a revert that had just started, leaving a
+    half-reverted run; it now waits for the lock and reports a confirmation
+    that came too late (audit).
+19. After a rollback or remove with SSH socket activation, `ssh.socket` was
+    not restarted, so a restored port applied only after a reboot (audit).
+20. `dsi wifi-add` exited silently if `wpa_passphrase` failed (audit).

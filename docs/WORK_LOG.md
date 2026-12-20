@@ -342,3 +342,40 @@ emulation can never deliver. Only the real-ISO run found it; recorded in
 TEST_RESULTS as an example of why the vm-debian tier matters.
 
 **Next:** BIOS run 4 (started 07:23), then UEFI; remaining docs; audit.
+
+## 2026-12-20 07:30 — Documentation set; audit round 1 (started)
+
+**Docs (commits d10d599, c452540):** NETWORKING.md, BATTERY.md,
+MONITORING.md, root SECURITY.md and CHANGELOG.md; HARDWARE_VALIDATION_
+REQUIRED.md expanded into a per-machine checklist with a results template;
+ADMINISTRATION.md gained the console/external-monitor section. Every
+command and path in them was checked against the code; three wrong claims
+were caught that way and fixed before commit (`dsi config set` does not
+exist; `dsi-sysmon show` prints no cycle count; MODULES.md did not mention
+that Docker-published ports bypass the input chain). CLAUDE.md pointed at a
+fixture directory that does not exist; it now uses the generator.
+
+**Audit round 1 (commit 345f019).** Reviewed: the confirm/revert protocol,
+ssh rollback with socket activation, errexit traps (functions ending in an
+`&&` list, unguarded `$(grep …)` assignments), `is_remote_session` from
+run-module processes, `installer/write-usb.sh`, `late-command.sh`.
+
+- **Bug 17 (safety):** `rollback --if-unconfirmed` checked `confirmed`
+  before taking the lock and failed at once if the lock was held, so the
+  automatic revert could silently not run. Now waits up to 600 s and
+  decides under the lock.
+- **Bug 18:** `dsi confirm` took no lock and stopped the revert service,
+  which could interrupt a rollback half-way. Now waits for the lock (120 s)
+  and reports a confirmation that came after the revert.
+- **Bug 19:** ssh `module_reconcile` did not restart `ssh.socket`.
+- **Bug 20:** `wifi-add.sh` exited silently when `wpa_passphrase` failed.
+- No finding: the seven predicates ending in `&&` are only used in
+  conditions; `is_remote_session` walks correctly from module processes;
+  `write-usb.sh` (whole-disk, running-system incl. LVM/LUKS, mounts, swap,
+  removable/USB, size, typed confirmation, read-back) and
+  `late-command.sh` hold up.
+- KI-006 corrected: it described normal media wrongly.
+
+**Tests:** 8 new bats tests (4 runner, 4 ssh); each new runner/ssh test
+was run against the old code and failed there. Fast tier PASS; container
+tier 11/11.
