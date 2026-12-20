@@ -175,7 +175,12 @@ build=("$REPO/installer/build-iso.sh" --iso "$ISO" --output "$TEST_ISO" --force
     --authorized-keys "$WORK/id_ed25519.pub" -p "$PROFILE"
     -s BASE_HOSTNAME=dsi-vm -s BASE_ADMIN_USER=dsitest
     -s "INSTALL_USER_PASSWORD_HASH=$HASH" -s "INSTALL_HTTP_PROXY=$PROXY")
-[[ -n $SUMS ]] && build+=(--sha256sums "$SUMS")
+if [[ -n $SUMS ]]; then
+    build+=(--sha256sums "$SUMS")
+else
+    say "WARNING: no --sha256sums given; the input ISO is not verified"
+    build+=(--no-verify)
+fi
 say "building the VM test medium"
 "${build[@]}" >"$WORK/build-iso.log" 2>&1 || {
     tail -20 "$WORK/build-iso.log" >&2

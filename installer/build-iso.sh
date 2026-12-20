@@ -31,13 +31,15 @@ Usage: $0 --iso DEBIAN.iso --output OUT.iso [options]
   --sha256sums FILE          Debian SHA256SUMS to verify the input ISO
   --signature FILE           SHA256SUMS.sign (needs --keyring)
   --keyring FILE             Debian CD signing keyring for gpgv
+  --no-verify                build from an input ISO that was not verified
+                             (without it, --sha256sums is required)
   --serial-console           installer on ttyS0 (always on in VM test mode)
   --allow-other-release      do not insist on Debian 13 media
   --force                    overwrite --output
 EOF
 }
 
-IN='' OUT='' KEYS='' MODE=interactive ERASE_ACK=0 SUMS='' SIG='' KEYRING='' SERIAL=0 OTHER=0 FORCE=0
+IN='' OUT='' KEYS='' MODE=interactive ERASE_ACK=0 SUMS='' SIG='' KEYRING='' SERIAL=0 OTHER=0 FORCE=0 NOVERIFY=0
 while (($# > 0)); do
     case $1 in
         --iso) IN=${2:?}; shift 2 ;;
@@ -51,6 +53,7 @@ while (($# > 0)); do
         --sha256sums) SUMS=${2:?}; shift 2 ;;
         --signature) SIG=${2:?}; shift 2 ;;
         --keyring) KEYRING=${2:?}; shift 2 ;;
+        --no-verify) NOVERIFY=1; shift ;;
         --serial-console) SERIAL=1; shift ;;
         --allow-other-release) OTHER=1; shift ;;
         --force) FORCE=1; shift ;;
@@ -80,26 +83,31 @@ if [[ $MODE == vm-test-destructive ]]; then
     SERIAL=1
 fi
 [[ -z $KEYS || -r $KEYS ]] || die "cannot read $KEYS"
+[[ -n $SUMS || $NOVERIFY == 1 ]] ||
+    die "pass --sha256sums SHA256SUMS (and --signature/--keyring) from cdimage.debian.org, or --no-verify to build from an unverified ISO"
 
 installer_load_config
 
 # --------------------------------------------------- input verification ----
+verified=no
 if [[ -n $SUMS ]]; then
     want=$(awk -v f="${IN##*/}" '$2 == f || $2 == "*" f {print $1}' "$SUMS" | head -n1)
     [[ -n $want ]] || die "${IN##*/} is not listed in $SUMS"
     got=$(sha256sum "$IN" | awk '{print $1}')
     [[ $got == "$want" ]] || die "SHA-256 mismatch for $IN (got $got, expected $want)"
     log_ok "input ISO checksum matches $SUMS"
+    verified=sha256
     if [[ -n $SIG ]]; then
         [[ -n $KEYRING ]] || die "--signature needs --keyring (Debian CD signing keys)"
         have_cmd gpgv || die "gpgv not found"
         gpgv --keyring "$KEYRING" "$SIG" "$SUMS" >/dev/null 2>&1 || die "signature on $SUMS did not verify with $KEYRING"
         log_ok "SHA256SUMS signature verified"
+        verified=sha256+signature
     else
         log_warn "SHA256SUMS signature not checked (pass --signature and --keyring)"
     fi
 else
-    log_warn "input ISO not verified; pass --sha256sums (and --signature/--keyring) from cdimage.debian.org"
+    log_warn "input ISO NOT verified (--no-verify)"
 fi
 
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/dsi-iso.XXXXXX")
@@ -141,15 +149,35 @@ fi
 
 # ------------------------------------------------------------- /dsi tree ----
 mkdir -p "$WORK/dsi/repo"
+# Only tracked files (in their working-tree state) go onto the medium, never
+# untracked ones: a stray private key or a filled-in dsi.conf in the checkout
+# must not be copied onto every installation medium.
 if git -C "$DSI_HOME" rev-parse --git-dir >/dev/null 2>&1; then
-    # Tracked + untracked-but-not-ignored files of the working tree.
-    (cd "$DSI_HOME" && git ls-files -z -co --exclude-standard) |
-        grep -zv -e '^tests/' -e '^\.github/' |
-        (cd "$DSI_HOME" && xargs -0 cp --parents -t "$WORK/dsi/repo" 2>/dev/null) || true
+    files=()
+    while IFS= read -r -d '' f; do
+        case $f in tests/* | .github/*) continue ;; esac
+        # a tracked file deleted in the working tree is simply left out
+        [[ -e $DSI_HOME/$f || -L $DSI_HOME/$f ]] && files+=("$f")
+    done < <(git -C "$DSI_HOME" ls-files -z -c)
+    ((${#files[@]})) || die "git lists no tracked files in $DSI_HOME"
+    # -P: a tracked symlink is copied as a link, never the file it points to
+    (cd "$DSI_HOME" && printf '%s\0' "${files[@]}" | xargs -0 cp -P --parents -t "$WORK/dsi/repo" --) ||
+        die "could not copy the repository snapshot"
     commit=$(git -C "$DSI_HOME" rev-parse HEAD 2>/dev/null || echo unknown)
-    dirty=$(git -C "$DSI_HOME" status --porcelain 2>/dev/null | grep -qv '^??' && echo yes || echo no)
+    if st=$(git -C "$DSI_HOME" status --porcelain --untracked-files=no 2>/dev/null); then
+        [[ -n $st ]] && dirty=yes || dirty=no
+    else
+        dirty=unknown
+    fi
+    untracked=$(git -C "$DSI_HOME" ls-files -o --exclude-standard | wc -l)
+    ((untracked == 0)) || log_warn "$untracked untracked file(s) in $DSI_HOME were NOT copied to the medium (commit them if they are needed)"
 else
-    (cd "$DSI_HOME" && tar --exclude=.git --exclude=tests --exclude=.github -cf - .) | tar -C "$WORK/dsi/repo" -xf -
+    # No git metadata (e.g. an exported tarball): copy the known parts only.
+    for item in AGENTS.md CHANGELOG.md LICENSE README.md SECURITY.md bin bootstrap.sh configuration docs \
+        installer lib modules profiles pyproject.toml python scripts services third_party; do
+        [[ -e $DSI_HOME/$item ]] && cp -a "$DSI_HOME/$item" "$WORK/dsi/repo/"
+    done
+    find "$WORK/dsi/repo" -name __pycache__ -type d -prune -exec rm -rf {} +
     commit=unknown dirty=unknown
 fi
 [[ -x $WORK/dsi/repo/bin/dsi ]] || die "repository snapshot is incomplete (bin/dsi missing)"
@@ -185,6 +213,7 @@ admin_user=$(cfg BASE_ADMIN_USER)
 admin_ssh_keys=$keys_present
 input_iso=${IN##*/}
 input_iso_sha256=$(sha256sum "$IN" | awk '{print $1}')
+input_iso_verified=$verified
 EOF
 
 # ------------------------------------------------------------ boot menus ----

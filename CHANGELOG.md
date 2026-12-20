@@ -105,3 +105,11 @@ Bugs found by the test tiers before the first release candidate:
     installer's security-update step failed (found by a real VM install).
 24. The VM harness could not detect a waiting installer dialog because the
     installer's status-line clock kept the serial log "active".
+25. **Security:** `build-iso.sh` copied the whole checkout onto the medium,
+    so an untracked file (notes, a filled-in configuration, a key) next to
+    the code reached every installation. Only tracked files are copied now;
+    untracked ones are named in a warning, and tracked symlinks are copied
+    as links, never their targets (audit).
+26. `build-iso.sh` built from an unverified ISO when `--sha256sums` was
+    left out. Verification is now required unless `--no-verify` is given,
+    and `BUILD-INFO` records `input_iso_verified` (audit).

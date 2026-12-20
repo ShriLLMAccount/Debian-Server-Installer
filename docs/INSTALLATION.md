@@ -32,6 +32,12 @@ Debian CD signing keys are in the `debian-keyring` package
 <https://www.debian.org/CD/verify>. `build-iso.sh` verifies both when given
 `--sha256sums`, `--signature` and `--keyring`.
 
+Verification is required: without `--sha256sums` the build stops. For a
+local experiment with an ISO you cannot verify, `--no-verify` builds anyway
+with a warning. Every build writes `input_iso_verified=` (`sha256`,
+`sha256+signature` or `no`) into its `BUILD-INFO`, so an unverified medium
+can be recognised later.
+
 The netinst image includes non-free firmware (Debian 12+), which the MacBook
 Wi-Fi (BCM43602, `firmware-brcm80211`) needs. Wired Ethernet or USB
 tethering during installation is still the most reliable option.
@@ -81,7 +87,11 @@ if `SSH_PASSWORD_AUTH` allows it. The output is accompanied by
 What changes on the ISO: an additional initrd with `preseed.cfg`, a `/dsi`
 directory (repository snapshot, `dsi.conf` mode 0600, public keys), and a
 default "DSI automated install" boot entry in both the BIOS (isolinux) and
-UEFI (GRUB) menus. The original installer, initrd and boot records are kept,
+UEFI (GRUB) menus. The snapshot holds only the files git tracks (without
+`tests/` and `.github/`), as they are in the working tree; untracked files,
+such as notes or a local configuration next to the checkout, are listed in
+a warning and left out. `BUILD-INFO` records the commit and whether the tree
+had uncommitted changes. The original installer, initrd and boot records are kept,
 so the regular Debian menu entries still work.
 
 ### 5. Write it to a USB stick

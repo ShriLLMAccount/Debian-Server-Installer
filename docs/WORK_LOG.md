@@ -409,3 +409,29 @@ relay thread renamed it into place). Fixed in c3138d4 and verified by
 injecting a 0.3 s delay before the rename (old assertions fail, new pass).
 
 **BIOS run 5** started 07:52 with all fixes.
+
+### 2026-12-20 08:00 — audit: what goes onto the medium
+
+**Bug 25 (security):** `build-iso.sh` copied the whole checkout (minus
+`.git`/`tests`) into `/dsi/repo`, so any untracked file in the working
+directory (notes, a filled-in `dsi.conf`, a stray key) would be written to
+every medium built from it. The snapshot now takes `git ls-files -c` (as
+modified in the working tree), skips files deleted in the tree, copies
+symlinks as links (`cp -P`; a link to `~/.ssh/id_*` must not pull in the
+key) and warns with the number of untracked files left out. Without git
+metadata only a fixed list of top-level items is copied. Copy errors now
+stop the build (they were swallowed by `|| true`). The "uncommitted
+changes" flag no longer depends on a `grep -q` pipeline that could report
+"no" under `pipefail` when git's output was large.
+
+**Bug 26:** without `--sha256sums` the input ISO was used unverified with
+only a log line. Verification is now required; `--no-verify` is the
+explicit opt-out and `BUILD-INFO` records `input_iso_verified=no|sha256|
+sha256+signature`. The VM harness passes `--no-verify` (with a warning)
+only when it was given no checksum file.
+
+Tests: 5 new in `iso_remaster.bats` (tracked-only, symlink/deleted file,
+no-git fallback, unverified refusal, `--no-verify` record) plus message
+checks on the existing refusal tests so each fails for its intended
+reason. The tracked-only and symlink tests were run against the previous
+copy logic and fail there. ISO suite 40/40, lint and fast tier pass.

@@ -28,7 +28,7 @@ EOF
     "$REPO/installer/build-iso.sh" --iso "$D/debian.iso" --output "$D/dsi-vm-test.iso" \
         -s DSI_PROFILE=generic-x86_64 -s BASE_HOSTNAME=vmtest -s BASE_ADMIN_USER=tester \
         --authorized-keys "$D/key.pub" --mode vm-test-destructive --i-understand-this-erases-disks \
-        >"$D/build-vm.log" 2>&1
+        --sha256sums "$D/SHA256SUMS" >"$D/build-vm.log" 2>&1
     for n in dsi dsi-vm-test; do
         mkdir -p "$D/$n"
         xorriso -osirrox on -indev "$D/$n.iso" -extract / "$D/$n" >/dev/null 2>&1
@@ -47,6 +47,68 @@ setup() {
 }
 
 # ---- interactive medium ---------------------------------------------------
+
+# copy_tree DEST — the working tree's tracked files (as modified), no .git
+copy_tree() {
+    mkdir -p "$1"
+    (cd "$REPO" && git ls-files -z -c | xargs -0 cp --parents -t "$1" 2>/dev/null) || true
+}
+
+# build_from TREE ISO — build an interactive medium from another DSI tree
+build_from() {
+    "$1/installer/build-iso.sh" --iso "$D/debian.iso" --output "$2" --sha256sums "$D/SHA256SUMS" \
+        -s DSI_PROFILE=generic-x86_64 -s BASE_HOSTNAME=snap -s BASE_ADMIN_USER=tester \
+        --authorized-keys "$D/key.pub" >"$2.log" 2>&1
+}
+
+@test "only tracked files reach the medium; untracked files are reported, not copied" {
+    command -v git >/dev/null || skip "git not installed"
+    t=$BATS_TEST_TMPDIR/tree
+    copy_tree "$t"
+    git -C "$t" init -q
+    git -C "$t" add -A
+    git -C "$t" -c user.name=t -c user.email=t@example.invalid commit -qm snapshot
+    echo "not for the medium" >"$t/secret-notes.txt"    # untracked, not ignored
+    mkdir -p "$t/modules/base" && echo x >"$t/modules/base/stray.sh"
+    build_from "$t" "$BATS_TEST_TMPDIR/snap.iso"
+    grep -q "2 untracked file(s)" "$BATS_TEST_TMPDIR/snap.iso.log"
+    run xorriso -osirrox on -indev "$BATS_TEST_TMPDIR/snap.iso" -find /dsi/repo -type f
+    [[ $output == *"/dsi/repo/bin/dsi"* ]]
+    [[ $output != *"secret-notes.txt"* ]]
+    [[ $output != *"stray.sh"* ]]
+}
+
+@test "a tracked symlink is copied as a link, never its target; a deleted tracked file is skipped" {
+    command -v git >/dev/null || skip "git not installed"
+    t=$BATS_TEST_TMPDIR/tree-link
+    copy_tree "$t"
+    echo "DSI-OUTSIDE-MARKER-7f3a" >"$BATS_TEST_TMPDIR/outside-secret"
+    ln -s "$BATS_TEST_TMPDIR/outside-secret" "$t/docs/outside-link"
+    git -C "$t" init -q
+    git -C "$t" add -A
+    git -C "$t" -c user.name=t -c user.email=t@example.invalid commit -qm snapshot
+    rm "$t/CHANGELOG.md"                                 # tracked, deleted in the working tree
+    build_from "$t" "$BATS_TEST_TMPDIR/link.iso"
+    run xorriso -osirrox on -indev "$BATS_TEST_TMPDIR/link.iso" -find /dsi/repo/docs -name outside-link -type l
+    [[ $output == *"/dsi/repo/docs/outside-link"* ]]
+    run grep -c DSI-OUTSIDE-MARKER-7f3a "$BATS_TEST_TMPDIR/link.iso"
+    [[ $output == 0 ]]
+    grep -qx 'git_uncommitted_changes=yes' "$BATS_TEST_TMPDIR/link.iso.BUILD-INFO"
+}
+
+@test "without git metadata only the known parts of the tree are copied" {
+    t=$BATS_TEST_TMPDIR/tree-nogit
+    copy_tree "$t"
+    echo "not for the medium" >"$t/secret-notes.txt"
+    mkdir -p "$t/private" && echo x >"$t/private/key"
+    build_from "$t" "$BATS_TEST_TMPDIR/nogit.iso"
+    run xorriso -osirrox on -indev "$BATS_TEST_TMPDIR/nogit.iso" -find /dsi/repo -type f
+    [[ $output == *"/dsi/repo/bin/dsi"* ]]
+    [[ $output == *"/dsi/repo/modules/"* ]]
+    [[ $output != *"secret-notes.txt"* ]]
+    [[ $output != *"/dsi/repo/private"* ]]
+    [[ $output != *"/dsi/repo/tests"* ]]
+}
 
 @test "interactive build: checksums, build info and sha256 file" {
     (cd "$D/dsi" && md5sum --quiet -c md5sum.txt)
@@ -194,8 +256,9 @@ setup() {
 
 @test "refuses vm-test mode without authorized keys" {
     run "$B" --iso "$D/debian.iso" --output "$BATS_TEST_TMPDIR/x-vm-test.iso" -s BASE_HOSTNAME=a \
-        -s BASE_ADMIN_USER=bob --mode vm-test-destructive --i-understand-this-erases-disks
+        -s BASE_ADMIN_USER=bob --mode vm-test-destructive --i-understand-this-erases-disks --no-verify
     [[ $status -ne 0 ]]
+    [[ $output == *"need --authorized-keys"* ]]
 }
 
 @test "refuses to write to a device path" {
@@ -214,22 +277,47 @@ setup() {
     run "$B" --iso "$D/debian.iso" --output "$BATS_TEST_TMPDIR/o.iso" -s BASE_HOSTNAME=a \
         -s BASE_ADMIN_USER=bob --sha256sums "$BATS_TEST_TMPDIR/SUMS"
     [[ $status -ne 0 ]]
+    [[ $output == *"SHA-256 mismatch"* ]]
     [[ ! -e $BATS_TEST_TMPDIR/o.iso ]]
+}
+
+@test "refuses to build from an unverified ISO unless --no-verify is given" {
+    run "$B" --iso "$D/debian.iso" --output "$BATS_TEST_TMPDIR/o.iso" -s BASE_HOSTNAME=a -s BASE_ADMIN_USER=bob
+    [[ $status -ne 0 ]]
+    [[ $output == *--sha256sums* && $output == *--no-verify* ]]
+    [[ ! -e $BATS_TEST_TMPDIR/o.iso ]]
+}
+
+@test "--no-verify builds with a warning and records the input as unverified" {
+    run "$B" --iso "$D/debian.iso" --output "$BATS_TEST_TMPDIR/o.iso" -s BASE_HOSTNAME=a -s BASE_ADMIN_USER=bob \
+        --no-verify
+    [[ $status -eq 0 ]]
+    [[ $output == *"NOT verified"* ]]
+    grep -qx 'input_iso_verified=no' "$BATS_TEST_TMPDIR/o.iso.BUILD-INFO"
+}
+
+@test "a verified build records the checksum check" {
+    grep -qx 'input_iso_verified=sha256' "$D/dsi/dsi/BUILD-INFO"
+    grep -qx 'input_iso_verified=sha256' "$D/dsi-vm-test/dsi/BUILD-INFO"
 }
 
 @test "refuses a private key passed as --authorized-keys" {
     run "$B" --iso "$D/debian.iso" --output "$BATS_TEST_TMPDIR/o.iso" -s BASE_HOSTNAME=a \
-        -s BASE_ADMIN_USER=bob --authorized-keys "$D/key"
+        -s BASE_ADMIN_USER=bob --authorized-keys "$D/key" --no-verify
     [[ $status -ne 0 ]]
+    [[ $output == *"no valid SSH public key"* ]]
     [[ ! -e $BATS_TEST_TMPDIR/o.iso ]]
 }
 
 @test "refuses invalid hostname and reserved user names" {
     run "$B" --iso "$D/debian.iso" --output "$BATS_TEST_TMPDIR/o.iso" -s 'BASE_HOSTNAME=bad_host;rm' \
-        -s BASE_ADMIN_USER=bob
+        -s BASE_ADMIN_USER=bob --no-verify
     [[ $status -ne 0 ]]
-    run "$B" --iso "$D/debian.iso" --output "$BATS_TEST_TMPDIR/o.iso" -s BASE_HOSTNAME=ok -s BASE_ADMIN_USER=root
+    [[ $output == *BASE_HOSTNAME* ]]
+    run "$B" --iso "$D/debian.iso" --output "$BATS_TEST_TMPDIR/o.iso" -s BASE_HOSTNAME=ok -s BASE_ADMIN_USER=root \
+        --no-verify
     [[ $status -ne 0 ]]
+    [[ $output == *BASE_ADMIN_USER* ]]
     [[ ! -e $BATS_TEST_TMPDIR/o.iso ]]
 }
 
@@ -241,7 +329,7 @@ setup() {
     echo 'Debian GNU/Linux 12.9.0 "Bookworm"' >"$t/.disk/info"
     xorriso -as mkisofs -quiet -R -J -o "$BATS_TEST_TMPDIR/old.iso" "$t" 2>/dev/null
     run "$B" --iso "$BATS_TEST_TMPDIR/old.iso" --output "$BATS_TEST_TMPDIR/o.iso" -s BASE_HOSTNAME=a \
-        -s BASE_ADMIN_USER=bob
+        -s BASE_ADMIN_USER=bob --no-verify
     [[ $status -ne 0 ]]
     [[ $output == *"not Debian 13 media"* ]]
 }
