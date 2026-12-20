@@ -115,6 +115,66 @@ def test_torn_last_line_is_repaired(tmp_path):
     assert all(len(line.split(",")) == len(CSV_HEADER) for line in lines)
 
 
+def test_short_write_is_completed(tmp_path, monkeypatch):
+    """os.write may write only part of the payload; the rest must follow."""
+    store = CsvStore(str(tmp_path))
+    real_write = os.write
+
+    def short_write(fd, data):
+        return real_write(fd, bytes(data[:7]))
+
+    monkeypatch.setattr(os, "write", short_write)
+    store.write_minute(W0, {"intel-rapl:0": Acc("package-0", 1e6, 60, 12)})
+    monkeypatch.setattr(os, "write", real_write)
+    lines = open(store.path_for(W0)).read().splitlines()
+    assert lines[0] == ",".join(CSV_HEADER)
+    assert len(lines) == 2 and len(lines[1].split(",")) == len(CSV_HEADER)
+
+
+def test_disk_full_mid_write_leaves_no_torn_line(tmp_path, monkeypatch):
+    store = CsvStore(str(tmp_path))
+    acc = Acc("package-0", 1e6, 60, 12)
+    store.write_minute(W0, {"intel-rapl:0": acc})
+    path = store.path_for(W0)
+    before = open(path, "rb").read()
+    real_write = os.write
+    calls = {"n": 0}
+
+    def fill_disk(fd, data):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return real_write(fd, bytes(data[:10]))  # what fitted
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(os, "write", fill_disk)
+    with pytest.raises(OSError):
+        store.write_minute(W0 + 60, {"intel-rapl:0": acc})
+    monkeypatch.setattr(os, "write", real_write)
+    assert open(path, "rb").read() == before  # rolled back to whole lines
+    store.write_minute(W0 + 120, {"intel-rapl:0": acc})  # the next minute still lands cleanly
+    lines = open(path).read().splitlines()
+    assert [ln.split(",")[0] for ln in lines[1:]] == [minute_iso(W0), minute_iso(W0 + 120)]
+
+
+def test_logger_survives_a_write_error(trace, tmp_path, csv_rows, capsys, monkeypatch):
+    def broken(self, minute, accs):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(CsvStore, "write_minute", broken)
+    run_trace(trace, tmp_path, "intel-steady-15w.csv")  # must not raise
+    assert "is not recorded" in capsys.readouterr().err
+
+
+def test_label_with_a_comma_keeps_the_columns(tmp_path):
+    import csv
+
+    store = CsvStore(str(tmp_path))
+    store.write_minute(W0, {"intel-rapl:0": Acc("odd,label", 1e6, 60, 12)})
+    rows = list(csv.reader(open(store.path_for(W0), newline="")))
+    assert rows[0] == CSV_HEADER
+    assert len(rows[1]) == len(CSV_HEADER) and rows[1][2] == "odd,label"
+
+
 def test_foreign_header_is_quarantined(tmp_path):
     store = CsvStore(str(tmp_path))
     path = store.path_for(W0)

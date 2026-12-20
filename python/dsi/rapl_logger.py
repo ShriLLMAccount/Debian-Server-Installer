@@ -9,7 +9,7 @@ Design (see docs/MONITORING.md):
   * intervals longer than a gap threshold (suspend, stalls) are not
     attributed and are counted as invalid;
   * one row per domain per closed UTC minute is appended to
-    rapl-YYYY-MM-DD.csv with a single write + fsync; on start a torn last
+    rapl-YYYY-MM-DD.csv whole (a failed write is cut back) + fsync; on start a torn last
     line is truncated and minutes already present are never written again;
   * a domain whose counter becomes unreadable is reported once and
     rediscovered periodically.
@@ -19,9 +19,11 @@ Values are CPU energy estimates from the processor, not wall power.
 
 from __future__ import annotations
 
+import contextlib
 import csv
 import datetime as dt
 import glob
+import io
 import math
 import os
 import signal
@@ -168,15 +170,27 @@ class CsvStore:
         path = self.path_for(minute)
         self._repair(path)
         new = not os.path.exists(path) or os.path.getsize(path) == 0
-        lines = []
+        buf = io.StringIO()
+        out = csv.writer(buf, lineterminator="\n")  # quotes a field only if it needs it
         if new:
-            lines.append(",".join(CSV_HEADER))
-        lines.extend(",".join(r) for r in rows)
-        payload = ("\n".join(lines) + "\n").encode("utf-8")
+            out.writerow(CSV_HEADER)
+        out.writerows(rows)
+        payload = buf.getvalue().encode("utf-8")
         fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o640)
         try:
-            os.write(fd, payload)
-            os.fsync(fd)
+            start = os.fstat(fd).st_size
+            try:
+                # os.write may write only part (e.g. the disk fills up); a
+                # torn line here would sit in the middle of the file once the
+                # next minute is appended, where start-up repair cannot see it.
+                view = memoryview(payload)
+                while view:
+                    view = view[os.write(fd, view) :]
+                os.fsync(fd)
+            except OSError:
+                with contextlib.suppress(OSError):
+                    os.ftruncate(fd, start)
+                raise
         finally:
             os.close(fd)
         for r in rows:
@@ -284,16 +298,23 @@ class Logger:
                 log(f"rapl-logger: {zone}: invalid interval ({iv.reason})")
             self.agg.add(zone, dom.label, now_wall, iv)
         for minute, accs in self.agg.pop_closed(now_wall):
-            self.store.write_minute(minute, accs)
+            self._write(minute, accs)
         day = int(now_wall // 86400)
         if day != self.last_prune_day:
             self.last_prune_day = day
             for path in self.store.prune(self.s.retention_days, now_wall):
                 log(f"rapl-logger: removed {path} (retention {self.s.retention_days} days)")
 
+    def _write(self, minute: int, accs: dict[str, Acc]) -> None:
+        """Write one minute; a write error (disk full) loses that minute, not the logger."""
+        try:
+            self.store.write_minute(minute, accs)
+        except OSError as exc:
+            log(f"rapl-logger: could not write {minute_iso(minute)}: {exc}; that minute is not recorded")
+
     def flush(self) -> None:
         for minute, accs in self.agg.pop_all():
-            self.store.write_minute(minute, accs)
+            self._write(minute, accs)
 
     def run(self, max_samples: int | None = None) -> int:
         self.store.load_last_written(self.wall())

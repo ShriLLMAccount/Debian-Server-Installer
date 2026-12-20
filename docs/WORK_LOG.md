@@ -536,3 +536,29 @@ HP 8440p (105 °C). (c) `--duration infh` raised OverflowError (traceback);
 now a usage error. Tests: interval bounds, critical-temperature refusal
 (workload never started), sensor lookup on three fixtures, duration
 error; 6 of them fail on the previous code. pytest 121 passed.
+
+## 2026-12-20 20:30 — audit: RAPL logger CSV integrity
+
+Reviewed `python/dsi/rapl_logger.py` and the summary reader against "no
+duplicate or corrupt CSV" and "survives restarts".
+
+**Bug 31:** `write_minute` used a single `os.write`. On a regular file it
+can return short without an error when the disk fills; the rest of the
+line was dropped, and the next minute was appended after the fragment, so
+the torn line sat in the middle of the file where start-up repair (last
+line only) never looks. The following `ENOSPC` also propagated out of the
+sampling loop and stopped the service (systemd restarts it after 30 s,
+losing the open minutes). Now the write loops until complete; on an
+`OSError` the file is truncated back to its size before the write; the
+sampling loop logs the lost minute and continues. Rows are produced with
+the `csv` module, so a label with a comma stays in its column (RAPL names
+from the kernel do not contain one; this is defensive).
+
+No finding: wrap and reset handling, gap threshold, monotonic/wall split,
+de-duplication across restarts (`load_last_written` reads yesterday and
+today), retention by file date, foreign-header quarantine; the summary
+reader skips malformed rows and de-duplicates by (domain, minute).
+
+Tests: four new pytest cases (short write, disk full mid-write, logger
+survives a write error, comma in a label); all four fail on the previous
+code. pytest 125 passed.

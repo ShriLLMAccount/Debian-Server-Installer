@@ -80,9 +80,12 @@ How the logger works:
   interval (suspend, a stalled system) is not attributed to any minute.
 - **Sensor disappearance:** a domain whose counter becomes unreadable is
   reported once and looked for again every 10 minutes.
-- **No duplicate or corrupt rows:** each minute is written with a single
-  write and `fsync`. On start the logger truncates a torn last line and
-  never rewrites a minute that is already in the file, so restarts do not
+- **No duplicate or corrupt rows:** each minute is appended whole and
+  `fsync`ed; if a write fails part-way (disk full), the file is cut back to
+  its last complete line and that minute is logged as not recorded, while
+  the logger keeps running. Fields are CSV-quoted when needed. On start the
+  logger truncates a torn last line (e.g. after a power cut) and never
+  rewrites a minute that is already in the file, so restarts do not
   duplicate data.
 - **Rotation:** one file per UTC day, deleted after
   `MONITORING_RAPL_RETENTION_DAYS` (400).

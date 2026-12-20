@@ -137,3 +137,9 @@ Bugs found by the test tiers before the first release candidate:
     cut-off can never trigger. The interval is now 1–5 s and such a cut-off
     is refused before the workload starts. An unparseable `--duration`
     (`infh`) gave a traceback instead of exit 3 (audit).
+31. The RAPL logger wrote each minute with one `os.write`, which may write
+    only part of the data (e.g. when the disk fills). The torn line then
+    ended up inside the file once the next minute was appended, where the
+    start-up repair cannot see it, and a write error stopped the logger.
+    Writes now complete or are cut back to the last whole line, a failed
+    minute is logged and skipped, and fields are CSV-quoted (audit).
