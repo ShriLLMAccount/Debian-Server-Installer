@@ -129,9 +129,10 @@ From [KNOWN_ISSUES.md](KNOWN_ISSUES.md) (no open High items):
   media), KI-009 (verify of power/diagnostics only on real systemd), KI-011
   (USB write), KI-016 (dGPU and late external displays).
 
-40 bugs were found and fixed during development (`CHANGELOG.md`): 13 by the
-test tiers before the release-candidate build, 6 by real installations in
-QEMU (14–16, 23, 24, 29) and 21 by the two audit rounds (12 and 9). Eight
+41 bugs were found and fixed during development (`CHANGELOG.md`): 13 by the
+test tiers before the release-candidate build, 7 by real installations in
+QEMU (14–16, 23, 24, 29, 41; 23, 24 and 41 were in the test tooling) and 21 by
+the two audit rounds (12 and 9). Eight
 are marked Safety or Security (11, 17, 21, 25, 27, 28, 37, 40). For each audit fix,
 `TEST_RESULTS.md` says whether its regression test was shown to fail on the
 previous code.
