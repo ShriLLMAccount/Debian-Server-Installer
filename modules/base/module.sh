@@ -1,4 +1,5 @@
 # shellcheck shell=bash
+# shellcheck disable=SC2034  # MODULE_* metadata is read by lib/module.sh
 # Base system: packages, host name, admin user, sudo, time, locale.
 MODULE_DESCRIPTION="Base system: packages, host name, admin user, sudo, time sync, locale"
 MODULE_ENABLE_KEY=BASE_ENABLE

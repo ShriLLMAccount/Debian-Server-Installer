@@ -1,0 +1,288 @@
+#!/usr/bin/env bash
+# dsi-apple-smc-charge-limit — guarded wrapper around the vendored
+# macbook-charge-limit helper (third_party/macbook-charge-limit, MIT).
+#
+# Safety properties (ADR-009, docs/research/apple-smc-charge-limit-review.md):
+#   * explicit opt-in (ENABLE=true in the config file)
+#   * Apple MacBook only; model allow-list unless ALLOW_UNVALIDATED=true
+#   * refuses under kernel lockdown
+#   * helper binary checksum verified before every run
+#   * reads current values without unloading applesmc where possible and
+#     never writes when they already match
+#   * saves original BCLM/BFCL once, before the first write
+#   * exclusive lock; stops mbpfan and forces automatic fan control first
+#   * unloads applesmc only with plain `modprobe -r` (never -f)
+#   * always reloads applesmc and restarts mbpfan from an EXIT trap
+#
+# Usage: dsi-apple-smc-charge-limit status|apply|restore [--config FILE]
+set -Euo pipefail
+export LC_ALL=C
+umask 077
+
+ROOT=${DSI_SYSFS_ROOT:-}
+CONF=${DSI_SMC_CONF:-/etc/dsi/apple-smc-charge-limit.conf}
+STATE_DIR=${DSI_SMC_STATE_DIR:-/var/lib/dsi/battery}
+LOCK_DIR=${DSI_SMC_LOCK_DIR:-/run/dsi}
+TOOL=${DSI_SMC_TOOL:-/usr/local/lib/dsi/macbook-charge-limit}
+TOOL_SUM=${DSI_SMC_TOOL_SUM:-$STATE_DIR/macbook-charge-limit.sha256}
+ORIG=$STATE_DIR/apple-smc-original.env
+SMC_DIR=$ROOT/sys/devices/platform/applesmc.768
+# Models on which the operator validated BCLM/BFCL writes.
+VALIDATED_MODELS=" MacBookPro11,5 "
+
+log() { printf 'dsi-apple-smc: %s\n' "$*" >&2; }
+die() {
+    log "ERROR: $*"
+    exit 1
+}
+
+conf_get() {
+    local key=$1 def=$2 line
+    [[ -r $CONF ]] || {
+        printf '%s' "$def"
+        return
+    }
+    while IFS= read -r line || [[ -n $line ]]; do
+        if [[ $line =~ ^${key}=([A-Za-z0-9_]+)$ ]]; then
+            printf '%s' "${BASH_REMATCH[1]}"
+            return
+        fi
+    done <"$CONF"
+    printf '%s' "$def"
+}
+
+read_line() {
+    local f=$1 v
+    [[ -r $f ]] || return 1
+    IFS= read -r v <"$f" || [[ -n $v ]] || return 1
+    printf '%s' "${v%"${v##*[![:space:]]}"}"
+}
+
+preflight() {
+    local vendor product lockdown allow
+    vendor=$(read_line "$ROOT/sys/class/dmi/id/sys_vendor") || die "cannot read DMI vendor"
+    product=$(read_line "$ROOT/sys/class/dmi/id/product_name") || die "cannot read DMI product"
+    [[ $vendor == "Apple Inc." && $product == MacBook* ]] || die "not an Apple MacBook ($vendor $product)"
+    allow=$(conf_get ALLOW_UNVALIDATED false)
+    if [[ $VALIDATED_MODELS != *" $product "* && $allow != true ]]; then
+        die "$product is not a validated model; set BATTERY_APPLE_SMC_ALLOW_UNVALIDATED_MODEL=true to override"
+    fi
+    if [[ -r $ROOT/sys/kernel/security/lockdown ]]; then
+        lockdown=$(read_line "$ROOT/sys/kernel/security/lockdown")
+        if [[ $lockdown != *"[none]"* ]]; then
+            die "kernel lockdown is active ($lockdown); direct SMC port access is blocked"
+        fi
+    fi
+    [[ -x $TOOL ]] || die "helper $TOOL not installed (run: dsi apply battery)"
+    [[ -r $TOOL_SUM ]] || die "no recorded checksum for $TOOL"
+    local want got
+    want=$(awk '{print $1; exit}' "$TOOL_SUM")
+    got=$(sha256sum "$TOOL" | awk '{print $1}')
+    [[ -n $want && $want == "$got" ]] || die "helper checksum mismatch ($got != $want); refusing"
+}
+
+# Non-invasive read through applesmc's key_at_index interface. Prints the
+# 1-byte value of KEY as a decimal number, or fails.
+sysfs_read_key() {
+    local key=$1 count i name cache idx
+    [[ -r $SMC_DIR/key_count && -w $SMC_DIR/key_at_index ]] || return 1
+    count=$(read_line "$SMC_DIR/key_count") || return 1
+    [[ $count =~ ^[0-9]+$ ]] || return 1
+    cache=$STATE_DIR/smc-index-$key
+    _try_index() {
+        printf '%s\n' "$1" >"$SMC_DIR/key_at_index" 2>/dev/null || return 1
+        name=$(read_line "$SMC_DIR/key_at_index_name") || return 1
+        [[ $name == "$key" ]] || return 1
+        od -An -tu1 -N1 "$SMC_DIR/key_at_index_data" 2>/dev/null | tr -d ' \n'
+    }
+    if [[ -r $cache ]]; then
+        idx=$(read_line "$cache")
+        if [[ $idx =~ ^[0-9]+$ ]] && _try_index "$idx"; then return 0; fi
+    fi
+    for ((i = 0; i < count; i++)); do
+        if _try_index "$i"; then
+            printf '%s\n' "$i" >"$cache" 2>/dev/null || true
+            return 0
+        fi
+    done
+    return 1
+}
+
+# Prints "BCLM BFCL" using sysfs only (no applesmc unload); fails if unavailable.
+read_values_sysfs() {
+    local b f
+    b=$(sysfs_read_key BCLM) || return 1
+    f=$(sysfs_read_key BFCL) || return 1
+    [[ $b =~ ^[0-9]+$ && $f =~ ^[0-9]+$ ]] || return 1
+    printf '%s %s' "$b" "$f"
+}
+
+# Prints "BCLM BFCL" using the helper (requires applesmc to be unloaded).
+read_values_tool() {
+    local out
+    out=$("$TOOL" read) || return 1
+    [[ $out =~ ^BCLM=([0-9]+)\ BFCL=([0-9]+)$ ]] || return 1
+    printf '%s %s' "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
+}
+
+applesmc_loaded() { [[ -d $ROOT/sys/module/applesmc ]]; }
+
+SESSION_ACTIVE=0
+MBPFAN_WAS_ACTIVE=0
+APPLESMC_WAS_LOADED=0
+
+session_end() {
+    [[ $SESSION_ACTIVE == 1 ]] || return 0
+    SESSION_ACTIVE=0
+    if [[ $APPLESMC_WAS_LOADED == 1 ]] && ! applesmc_loaded; then
+        local n
+        for n in 1 2 3; do
+            modprobe applesmc && break
+            log "modprobe applesmc failed (attempt $n)"
+            sleep 1
+        done
+        applesmc_loaded || log "ERROR: applesmc could not be reloaded; fans remain under SMC automatic control"
+    fi
+    if [[ $MBPFAN_WAS_ACTIVE == 1 ]]; then
+        systemctl start mbpfan.service || log "ERROR: could not restart mbpfan; fans remain under SMC automatic control"
+    fi
+}
+
+session_begin() {
+    SESSION_ACTIVE=1
+    trap session_end EXIT
+    trap 'exit 130' INT TERM
+    if systemctl is-active --quiet mbpfan.service 2>/dev/null; then
+        MBPFAN_WAS_ACTIVE=1
+        log "stopping mbpfan (fans return to SMC automatic control)"
+        systemctl stop mbpfan.service || die "could not stop mbpfan"
+    fi
+    local f
+    for f in "$SMC_DIR"/fan*_manual; do
+        [[ -e $f ]] || continue
+        if [[ $(read_line "$f") != 0 ]]; then
+            if printf '0\n' >"$f" 2>/dev/null; then
+                log "forced ${f##*/} to automatic"
+            else
+                die "could not return ${f##*/} to automatic control"
+            fi
+        fi
+    done
+    if applesmc_loaded; then
+        APPLESMC_WAS_LOADED=1
+        # Never force removal: if the module is in use we stop here.
+        modprobe -r applesmc || die "applesmc is in use and cannot be unloaded safely; not writing"
+    fi
+}
+
+save_originals() {
+    local b=$1 f=$2
+    [[ -e $ORIG ]] && return 0
+    mkdir -p "$STATE_DIR"
+    printf 'BCLM=%s\nBFCL=%s\nSAVED=%s\n' "$b" "$f" "$(date -u +%FT%TZ)" >"$ORIG.tmp"
+    mv -f "$ORIG.tmp" "$ORIG"
+    log "saved original values BCLM=$b BFCL=$f to $ORIG"
+}
+
+lock() {
+    mkdir -p "$LOCK_DIR"
+    exec 9>"$LOCK_DIR/apple-smc.lock"
+    flock -w 60 9 || die "another SMC operation holds $LOCK_DIR/apple-smc.lock"
+}
+
+# set_limit TARGET — the shared write path for apply and restore.
+set_limit() {
+    local target=$1 cur b f
+    if ! [[ $target =~ ^[0-9]+$ ]] || ((target < 20 || target > 100)); then
+        die "limit must be 20..100 (got $target)"
+    fi
+    preflight
+    lock
+    if cur=$(read_values_sysfs); then
+        read -r b f <<<"$cur"
+        save_originals "$b" "$f"
+        if [[ $b == "$target" && $f == "$target" ]]; then
+            log "already set (BCLM=$b BFCL=$f); no SMC write"
+            return 0
+        fi
+    fi
+    session_begin
+    cur=$(read_values_tool) || die "could not read SMC values with the helper"
+    read -r b f <<<"$cur"
+    save_originals "$b" "$f"
+    if [[ $b == "$target" && $f == "$target" ]]; then
+        log "already set (BCLM=$b BFCL=$f); no SMC write"
+        return 0
+    fi
+    log "writing BCLM/BFCL = $target (was $b/$f)"
+    if [[ $target == 100 ]]; then
+        "$TOOL" reset >/dev/null || die "helper reset failed"
+    else
+        "$TOOL" set "$target" >/dev/null || die "helper set failed"
+    fi
+    cur=$(read_values_tool) || die "could not verify SMC values"
+    read -r b f <<<"$cur"
+    [[ $b == "$target" && $f == "$target" ]] || die "verification failed: BCLM=$b BFCL=$f (wanted $target)"
+    log "verified BCLM=$b BFCL=$f"
+}
+
+cmd_status() {
+    local cur
+    printf 'config=%s enable=%s limit=%s allow_unvalidated=%s\n' "$CONF" "$(conf_get ENABLE false)" \
+        "$(conf_get LIMIT 100)" "$(conf_get ALLOW_UNVALIDATED false)"
+    if cur=$(read_values_sysfs); then
+        printf 'current: BCLM=%s BFCL=%s (via applesmc sysfs)\n' "${cur% *}" "${cur#* }"
+    else
+        printf 'current: unknown without unloading applesmc (run as root, or use apply)\n'
+    fi
+    if [[ -r $ORIG ]]; then
+        printf 'original: %s\n' "$(tr '\n' ' ' <"$ORIG")"
+    else
+        printf 'original: not recorded (no write performed yet)\n'
+    fi
+}
+
+cmd_apply() {
+    [[ $(conf_get ENABLE false) == true ]] || die "ENABLE is not true in $CONF (explicit opt-in required)"
+    set_limit "$(conf_get LIMIT 100)"
+}
+
+cmd_restore() {
+    local b=100 f=100
+    if [[ -r $ORIG ]]; then
+        b=$(sed -n 's/^BCLM=\([0-9]*\)$/\1/p' "$ORIG")
+        f=$(sed -n 's/^BFCL=\([0-9]*\)$/\1/p' "$ORIG")
+    else
+        log "no recorded original values; restoring the default 100 %"
+    fi
+    if [[ $b != "$f" ]]; then
+        log "original BCLM ($b) and BFCL ($f) differ; the helper can only set both to one value."
+        log "restoring both to $b; an SMC reset restores factory values exactly."
+    fi
+    if ! [[ $b =~ ^[0-9]+$ ]] || ((b < 20 || b > 100)); then
+        log "recorded original BCLM '$b' is outside 20..100; restoring 100"
+        b=100
+    fi
+    set_limit "$b"
+}
+
+cmd=${1:-}
+shift || true
+while (($# > 0)); do
+    case $1 in
+        --config)
+            CONF=${2:?}
+            shift 2
+            ;;
+        *) die "unknown argument $1" ;;
+    esac
+done
+case $cmd in
+    status) cmd_status ;;
+    apply) cmd_apply ;;
+    restore) cmd_restore ;;
+    *)
+        printf 'Usage: %s status|apply|restore [--config FILE]\n' "$0" >&2
+        exit 2
+        ;;
+esac

@@ -55,7 +55,11 @@ module_select() {
     done
     for m in "${DSI_MODULE_ORDER[@]}"; do
         if ((${#want[@]} == 0)); then
-            out+=("$m")
+            if module_exists "$m"; then
+                out+=("$m")
+            else
+                log_warn "module '$m' is not installed in $DSI_HOME/modules; ignoring"
+            fi
             continue
         fi
         for w in "${want[@]}"; do
@@ -77,8 +81,19 @@ module_exec() {
         DSI_CHANGED=0
         MODULE_DIR="$DSI_HOME/modules/$name"
         trap 'printf "%s" "$DSI_CHANGED" >"'"$changed_file"'"' EXIT
+        if [[ ! -f $MODULE_DIR/module.sh ]]; then
+            log_error "module '$name' has no module.sh"
+            exit 1
+        fi
         # shellcheck source=/dev/null
-        source "$MODULE_DIR/module.sh"
+        source "$MODULE_DIR/module.sh" || exit 1
+        local fn
+        for fn in module_supported module_apply module_verify; do
+            if ! declare -F "$fn" >/dev/null; then
+                log_error "module '$name' does not define $fn"
+                exit 1
+            fi
+        done
         case $action in
             apply)
                 if ! module_supported; then

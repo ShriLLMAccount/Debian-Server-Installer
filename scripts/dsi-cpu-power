@@ -1,0 +1,110 @@
+#!/usr/bin/env bash
+# dsi-cpu-power — apply turbo/governor/EPP from a key=value file via sysfs.
+# Used by dsi-cpu-power.service only when TLP is not the power owner.
+# Usage: dsi-cpu-power apply CONF | status
+# Honours DSI_SYSFS_ROOT for tests. Unsupported settings are skipped.
+set -Euo pipefail
+export LC_ALL=C
+
+ROOT=${DSI_SYSFS_ROOT:-}
+CPU=$ROOT/sys/devices/system/cpu
+
+log() { printf 'dsi-cpu-power: %s\n' "$*" >&2; }
+
+# Parse KEY=VALUE without sourcing.
+conf_get() {
+    local file=$1 key=$2 line
+    while IFS= read -r line || [[ -n $line ]]; do
+        [[ $line =~ ^${key}=([A-Za-z_]+)$ ]] && {
+            printf '%s' "${BASH_REMATCH[1]}"
+            return 0
+        }
+    done <"$file"
+    printf 'keep'
+}
+
+write_attr() {
+    local f=$1 v=$2 cur
+    [[ -e $f ]] || return 2
+    cur=$(<"$f")
+    [[ $cur == "$v" ]] && return 0
+    if printf '%s\n' "$v" >"$f" 2>/dev/null; then
+        log "set ${f#"$ROOT"} = $v (was $cur)"
+        return 0
+    fi
+    log "could not write $v to ${f#"$ROOT"}"
+    return 1
+}
+
+apply_turbo() {
+    local want=$1
+    case $want in
+        keep) return 0 ;;
+        enabled | disabled) ;;
+        *)
+            log "invalid TURBO=$want"
+            return 1
+            ;;
+    esac
+    if [[ -e $CPU/intel_pstate/no_turbo ]]; then
+        write_attr "$CPU/intel_pstate/no_turbo" "$([[ $want == disabled ]] && echo 1 || echo 0)"
+    elif [[ -e $CPU/cpufreq/boost ]]; then
+        write_attr "$CPU/cpufreq/boost" "$([[ $want == disabled ]] && echo 0 || echo 1)"
+    else
+        local p any=0 rc=0
+        for p in "$CPU"/cpufreq/policy*/boost; do
+            [[ -e $p ]] || continue
+            any=1
+            write_attr "$p" "$([[ $want == disabled ]] && echo 0 || echo 1)" || rc=1
+        done
+        if ((any == 0)); then
+            log "no turbo/boost control on this system; skipping"
+        fi
+        return "$rc"
+    fi
+}
+
+apply_per_cpu() {
+    local attr=$1 want=$2 f rc=0 any=0
+    [[ $want == keep ]] && return 0
+    [[ $want =~ ^[a-z_]+$ ]] || {
+        log "invalid value '$want'"
+        return 1
+    }
+    for f in "$CPU"/cpu[0-9]*/cpufreq/"$attr"; do
+        [[ -e $f ]] || continue
+        any=1
+        write_attr "$f" "$want" || rc=1
+    done
+    ((any == 1)) || log "$attr not supported here; skipping"
+    return "$rc"
+}
+
+status() {
+    local f
+    for f in "$CPU/intel_pstate/no_turbo" "$CPU/cpufreq/boost" "$CPU/cpu0/cpufreq/scaling_driver" \
+        "$CPU/cpu0/cpufreq/scaling_governor" "$CPU/cpu0/cpufreq/energy_performance_preference"; do
+        [[ -e $f ]] && printf '%s=%s\n' "${f#"$CPU"/}" "$(<"$f")"
+    done
+    return 0
+}
+
+case ${1:-} in
+    apply)
+        conf=${2:-/etc/dsi/cpu-power.conf}
+        [[ -r $conf ]] || {
+            log "cannot read $conf"
+            exit 1
+        }
+        rc=0
+        apply_turbo "$(conf_get "$conf" TURBO)" || rc=1
+        apply_per_cpu scaling_governor "$(conf_get "$conf" GOVERNOR)" || rc=1
+        apply_per_cpu energy_performance_preference "$(conf_get "$conf" EPP)" || rc=1
+        exit "$rc"
+        ;;
+    status) status ;;
+    *)
+        printf 'Usage: %s apply [CONF] | status\n' "$0" >&2
+        exit 2
+        ;;
+esac

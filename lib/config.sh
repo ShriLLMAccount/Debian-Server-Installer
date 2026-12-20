@@ -109,11 +109,18 @@ config_parse_file() {
 }
 
 # config_set_override "KEY=VALUE"  (from --set)
+# The argument is already one shell word, so the value is taken literally
+# (spaces allowed, no quote processing).
 config_set_override() {
-    local kv=$1 rc=0
-    config_parse_line "$kv" || rc=$?
-    if ((rc != 0)); then
-        DSI_CFG_ERRORS+=("--set $kv: ${VALIDATE_ERR:-empty}")
+    local kv=$1
+    if [[ ! $kv =~ ^([A-Z][A-Z0-9_]*)=(.*)$ ]]; then
+        DSI_CFG_ERRORS+=("--set $kv: expected KEY=VALUE")
+        return 1
+    fi
+    _CFG_KEY=${BASH_REMATCH[1]}
+    _CFG_VAL=${BASH_REMATCH[2]}
+    if [[ $_CFG_VAL =~ [[:cntrl:]] ]]; then
+        DSI_CFG_ERRORS+=("--set $_CFG_KEY: control characters are not allowed")
         return 1
     fi
     if [[ -z ${DSI_SCHEMA_TYPE[$_CFG_KEY]+x} ]]; then

@@ -40,3 +40,55 @@ records (ADRs), research notes, agent handoff instructions.
 environment, so a real Debian 13 install cannot be executed yet.
 
 **Recommended next action:** Implement the core Bash framework (task 2).
+
+---
+
+## 2026-12-20 04:31 — Task 2: Core provisioning engine (completed)
+
+**Objective:** Implement `bin/dsi`, `lib/`, configuration schema, profiles.
+
+**Changes made:** `lib/common.sh` (logging, dry-run `run_cmd`), `lib/validate.sh`
+(typed validators), `lib/config.sh` (parser, layering, cross-checks),
+`lib/state.sh` (journal, backups, originals, atomic `ensure_*`), `lib/system.sh`
+(systemd/APT/sysfs/user helpers), `lib/hardware.sh`, `lib/profile.sh`,
+`lib/module.sh` (runner, removal, rollback), `lib/interactive.sh`,
+`configuration/schema.conf`, four profiles, `modules/base`,
+`tests/fixtures/sysfs_fixtures.py`.
+
+**Tests executed (manual smoke, unit-mocked tier):** `dsi detect` on five
+simulated machines (profiles matched); `dsi --root <scratch> apply base`
+three times (third run reported no change); `dsi remove base` restored
+`/etc/hosts`, `/etc/hostname`, group membership and `/etc/localtime`.
+ShellCheck clean.
+
+**Bugs found and fixed during smoke testing:** owner names resolved against the
+host instead of the target root (broke idempotency under `--root`); restoring
+a regular file over a symlink was refused; removal failures did not propagate.
+
+**Next:** Task 3 — remaining modules.
+
+## 2026-12-20 04:35 — Task 3: Provisioning modules (started)
+
+**Objective:** Implement networking, ssh, firewall, updates, tailscale,
+headless, power, cooling, battery, gpu, monitoring, diagnostics, containers.
+
+**Relevant files:** `modules/*/module.sh`, `services/*`, `scripts/*`.
+
+**Expected validation:** ShellCheck; dry-run against each fixture; bats tests
+(task 6).
+
+### 2026-12-20 — Task 3 checkpoint (partial)
+
+**Changes made so far:** modules `networking` (+ `wifi-add.sh`), `ssh`,
+`firewall`, `updates`, `tailscale`, `headless`, `power` (+ `scripts/dsi-cpu-power`),
+`cooling`; `scripts/dsi-apple-smc-charge-limit` (guarded SMC wrapper, not yet
+wired into a module); `--set` now accepts values with spaces; module runner now
+fails (instead of reporting "skipped") when a module file or required function
+is missing.
+
+**Tests executed:** ShellCheck clean on all shell code; `bash -n` on all
+scripts; dry-run `plan` against simulated MacBookPro11,5, HP 8440p and QEMU
+fixtures (static + unit-mocked tier only). Firewall renderings validated with
+real `nft -c` (4 configurations).
+
+**Remaining in task 3:** battery, gpu, monitoring, diagnostics, containers.
