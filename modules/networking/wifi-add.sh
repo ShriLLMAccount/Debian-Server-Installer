@@ -27,13 +27,13 @@ if ((${#ifaces[@]} > 1)); then
 fi
 [[ $iface =~ ^[A-Za-z0-9_.-]{1,15}$ ]] || die "invalid interface name"
 
-read -r -p "SSID: " ssid
+IFS= read -r -p "SSID: " ssid # IFS=: keep leading and trailing spaces
 ((${#ssid} >= 1 && ${#ssid} <= 32)) || die "SSID must be 1-32 characters"
 [[ $ssid != *[[:cntrl:]]* && $ssid != *\"* ]] || die "SSID contains unsupported characters"
 
-read -r -s -p "Passphrase (8-63 characters, not echoed): " pass
+IFS= read -r -s -p "Passphrase (8-63 characters, not echoed): " pass
 printf '\n'
-read -r -s -p "Repeat passphrase: " pass2
+IFS= read -r -s -p "Repeat passphrase: " pass2
 printf '\n'
 [[ $pass == "$pass2" ]] || die "passphrases differ"
 ((${#pass} >= 8 && ${#pass} <= 63)) || die "passphrase must be 8-63 characters"
@@ -52,11 +52,13 @@ trap 'rm -f -- "$tmp"' EXIT
 {
     printf '# Managed by debian-server-installer (dsi wifi-add). Root-only file.\n'
     printf 'ctrl_interface=DIR=/run/wpa_supplicant GROUP=netdev\nupdate_config=0\n\n'
-    # Keep other networks, replace one with the same SSID.
+    # Keep other networks, replace one with the same SSID. The SSID goes
+    # through the environment: awk -v would turn a backslash in it into an
+    # escape sequence, and the old block would never match.
     if [[ -f $conf ]]; then
-        awk -v s="ssid=\"$ssid\"" '
+        DSI_SSID_LINE="ssid=\"$ssid\"" awk '
             /^network=\{/ {buf=$0 "\n"; inblk=1; skip=0; next}
-            inblk { buf = buf $0 "\n"; if (index($0, s)) skip=1;
+            inblk { buf = buf $0 "\n"; if (index($0, ENVIRON["DSI_SSID_LINE"])) skip=1;
                     if ($0 ~ /^\}/) { if (!skip) printf "%s", buf; inblk=0 } next }
         ' "$conf"
     fi

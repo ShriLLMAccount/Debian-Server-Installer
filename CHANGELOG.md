@@ -169,3 +169,9 @@ Bugs found by the test tiers before the first release candidate:
     the image when `xorriso` was not installed, so a renamed VM-test image
     without its sidecar was not refused by the writer (the installer guard
     still refuses real hardware). The writer now requires `xorriso` (audit).
+38. `dsi wifi-add` read the SSID and passphrase with `read -r`, which drops
+    leading and trailing spaces. Both may contain them, so such a network
+    got a PSK derived from the wrong passphrase and never connected (audit).
+39. `dsi wifi-add` passed the SSID to awk with `-v`, which turns a backslash
+    into an escape sequence, so re-adding such an SSID kept the old block
+    (and old PSK) next to the new one (audit).

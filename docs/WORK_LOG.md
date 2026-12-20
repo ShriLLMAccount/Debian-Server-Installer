@@ -658,3 +658,22 @@ PATH holding only bash; it fails on the previous script (which went past
 the check). Only the four writer tests were run (`bats -f write-usb`); the
 full ISO suite waits until the VM run is finished (CPU).
 
+## 2026-12-20 22:15 — audit: dsi wifi-add
+
+**Bug 38:** SSID and passphrase were read with `read -r`, which strips
+leading and trailing spaces (shown with bash: `[  pass word  ]` becomes
+`[pass word]`); WPA passphrases are printable ASCII including spaces, so
+the PSK was derived from the wrong passphrase. Now `IFS= read -r`.
+**Bug 39:** the same-SSID replacement used `awk -v`, which interprets
+backslashes; shown with the script's awk program on an SSID `Cafe\net`
+(old block kept). Now passed through `ENVIRON`.
+
+New `tests/unit/wifi_add.bats` (4 tests) runs the real script as root on a
+pty (`script`) inside `unshare -m`: tmpfs `/etc` made of symlinks to the
+real one, tmpfs `/sys/class/net` with a fake `wlan0`, and a stand-in
+`wpa_passphrase` computing the real PSK (PBKDF2-HMAC-SHA1). The spaces and
+replacement tests fail on the previous script; the other two pass on
+both. The real `/etc/wpa_supplicant` of the sandbox was checked absent
+after every run. (A first version of the test hung: its input lacked a
+final newline; the orphaned `script` process was stopped.)
+

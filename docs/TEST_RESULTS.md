@@ -34,8 +34,14 @@ bats files parse.
 
 | Suite | Tests | Result |
 |---|---|---|
-| `tests/unit/*.bats` (apple_smc_wrapper 16, battery 4, config 18, firewall 6, headless 3, remote_session 13, runner 20, ssh 4, state 21, system 4, updates 2, validate 17) | 128 | 128 pass |
+| `tests/unit/*.bats` (apple_smc_wrapper 16, battery 4, config 18, firewall 6, headless 3, remote_session 13, runner 20, ssh 4, state 21, system 4, updates 2, validate 17, wifi_add 4) | 132 | 132 pass |
 | `tests/python` (RAPL reader/logger, sensors/summary/sysmon, thermal stress, mirror relay) | 128 | 128 pass |
+
+`wifi_add.bats` runs the real `wifi-add.sh` as root on a terminal
+(`script`) in a private mount namespace (tmpfs `/etc`, one fake wireless
+interface) with a stand-in `wpa_passphrase` that derives the real WPA PSK;
+it skips without root or mount namespaces. No real Wi-Fi connection is
+made.
 
 `firewall.bats` validates every rendered ruleset with the real `nft -c`
 parser and compares nft bytecode for the port-canonicalisation case.
@@ -61,7 +67,7 @@ never executed.
 ### Regression discipline
 
 For the audit fixes the new tests were run against the previous code and
-failed there for bugs 17, 18, 19, 21, 25, 27, 28, 30, 31, 32, 33, 35, 36 and 37,
+failed there for bugs 17, 18, 19, 21, 25, 27, 28, 30, 31, 32, 33, 35, 36, 37, 38 and 39,
 and for the time limit of bug 29 (`WORK_LOG.md` records each). Other cases,
 stated plainly: bug 34's test checks the new run-id format (the old code
 had no helper to test); the inversion itself was shown by listing two
@@ -69,7 +75,8 @@ old-format run directories (PID 1003 listed before PID 998); bug 22 was checked 
 `ipaddress` on 2,812 generated strings; bug 23 has relay tests that were
 not run against the old relay; bug 24 (harness) was checked against a
 recorded serial log; bug 26's refusal test was not run against the old
-script; bug 20 has no automated test; the bug 29 deadlock itself needs a
+script; bug 20 has no automated test (`wifi_add.bats` covers the script
+since bug 38, but not a failing `wpa_passphrase`); the bug 29 deadlock itself needs a
 real systemd (vm-debian tier).
 
 ### GitHub Actions — PASS
