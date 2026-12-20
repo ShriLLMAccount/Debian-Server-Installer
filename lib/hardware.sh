@@ -104,6 +104,7 @@ hw_rapl_domains() {
         name=$(read_file "$d/name" 2>/dev/null) || name=unknown
         printf '%s %s\n' "$(basename "$d")" "$name"
     done
+    return 0 # list functions succeed when the list is empty
 }
 
 # Resolve the attribute directory and name of a hwmon device. The legacy
@@ -132,6 +133,7 @@ hw_hwmon_list() {
         _hw_hwmon_resolve "$h"
         printf '\n'
     done
+    return 0 # list functions succeed when the list is empty
 }
 
 hw_hwmon_names() {
@@ -141,7 +143,8 @@ hw_hwmon_names() {
 hw_applesmc_dir() {
     local d
     d=$(sys_path /sys/devices/platform/applesmc.768)
-    [[ -d $d ]] && printf '%s' "$d"
+    if [[ -d $d ]]; then printf '%s' "$d"; fi
+    return 0 # empty output = no applesmc
 }
 
 hw_has_applesmc() { [[ -n $(hw_applesmc_dir) ]]; }
@@ -159,6 +162,7 @@ hw_applesmc_fans() {
         label=$(trim "$label")
         printf '%s %s %s %s\n' "$i" "$min" "$max" "${label// /_}"
     done
+    return 0 # list functions succeed when the list is empty
 }
 
 # Battery supplies (names), e.g. "BAT0"
@@ -172,6 +176,7 @@ hw_batteries() {
         [[ $(read_file "$p/scope" 2>/dev/null) == Device ]] && continue
         basename "$p"
     done
+    return 0 # list functions succeed when the list is empty
 }
 
 # hw_battery_threshold BAT end|start -> path if the kernel exposes it
@@ -214,6 +219,7 @@ hw_gpus() {
         rt=$(read_file "$d/power/runtime_status" 2>/dev/null) || rt='?'
         printf '%s %s %s %s %s %s %s\n' "$(basename "$d")" "$ven" "$dev" "$cls" "$bvga" "$drv" "$rt"
     done
+    return 0 # list functions succeed when the list is empty
 }
 
 hw_gpu_vendor_name() {
@@ -234,6 +240,7 @@ hw_net_controllers() {
         [[ $cls == 0x0200* || $cls == 0x0280* ]] || continue
         printf '%s %s %s %s\n' "$(basename "$d")" "$(read_file "$d/vendor")" "$(read_file "$d/device")" "$cls"
     done
+    return 0 # list functions succeed when the list is empty
 }
 
 hw_vgaswitcheroo_path() { sys_path /sys/kernel/debug/vgaswitcheroo/switch; }
@@ -252,6 +259,7 @@ hw_external_displays_connected() {
         st=$(read_file "$c/status" 2>/dev/null) || continue
         [[ $st == connected ]] && printf '%s\n' "$name"
     done
+    return 0 # list functions succeed when the list is empty
 }
 
 hw_lockdown() {

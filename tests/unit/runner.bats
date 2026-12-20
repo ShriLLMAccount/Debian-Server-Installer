@@ -1,0 +1,170 @@
+#!/usr/bin/env bats
+# Tests of the module runner through the real `dsi` command line, using fake
+# modules in a temporary copy of the tree and an alternate root (--root).
+# Covers: ordering, skip/fail/keep-going, change reporting through pipes,
+# idempotency, dry-run, rollback, remove, verify, locking and interrupted runs.
+
+load ../helpers/common
+
+setup() {
+    REPO=$(cd "$BATS_TEST_DIRNAME/../.." && pwd)
+    H=$BATS_TEST_TMPDIR/home
+    R=$BATS_TEST_TMPDIR/root
+    export TMPDIR=$BATS_TEST_TMPDIR NO_COLOR=1 DSI_SYSFS_ROOT=$BATS_TEST_TMPDIR/hw
+    unset SSH_CONNECTION SSH_CLIENT SSH_TTY
+    mkdir -p "$H/bin" "$H/modules" "$R/etc" "$DSI_SYSFS_ROOT"
+    cp "$REPO/bin/dsi" "$H/bin/dsi"
+    for d in lib configuration profiles services scripts python; do ln -s "$REPO/$d" "$H/$d"; done
+    printf 'ID=debian\nVERSION_ID="13"\nVERSION_CODENAME=trixie\n' >"$R/etc/os-release"
+    printf 'pristine base\n' >"$R/etc/fake-base"
+
+    fake base 'MODULE_ENABLE_KEY=BASE_ENABLE
+module_supported() { return 0; }
+module_apply() { printf "managed by dsi\n" | ensure_file /etc/fake-base; }
+module_verify() { grep -q "managed by dsi" "$(dsi_path /etc/fake-base)"; }'
+    fake networking 'module_supported() { log_skip "no network hardware (test)"; return 1; }
+module_apply() { touch "$(dsi_path /etc/should-not-exist)"; }
+module_verify() { return 0; }'
+    fake ssh 'MODULE_ENABLE_KEY=SSH_ENABLE
+MODULE_REMOTE_RISK=1
+module_supported() { return 0; }
+module_apply() { { echo "PasswordAuthentication no"; } | ensure_file /etc/ssh/sshd_config.d/dsi.conf; }
+module_verify() { [[ -f $(dsi_path /etc/ssh/sshd_config.d/dsi.conf) ]]; }'
+    fake firewall 'module_supported() { return 0; }
+module_apply() { printf "x\n" | ensure_file /etc/fake-fw; false; echo "never reached" >&2; }
+module_verify() { return 1; }'
+    fake updates 'module_supported() { return 0; }
+module_apply() { return 0; }'
+    fake headless 'module_supported() { return 0; }
+module_apply() { return 0; }
+module_verify() { return 0; }'
+}
+
+# fake NAME BODY — create modules/NAME/module.sh
+fake() {
+    mkdir -p "$H/modules/$1"
+    printf 'MODULE_DESCRIPTION="fake %s"\n%s\n' "$1" "$2" >"$H/modules/$1/module.sh"
+}
+
+dsi() { "$H/bin/dsi" --root "$R" --yes "$@"; }
+
+@test "apply: canonical order, skip, change reporting through pipes, stop at the first failure" {
+    run dsi apply
+    [[ $status != 0 ]]
+    [[ $output == *"base         ok (changed)"* ]]
+    [[ $output == *"networking   skipped"* ]]
+    [[ $output == *"ssh          ok (changed)"* ]] # piped ensure_file must count as a change
+    [[ $output == *"firewall     failed"* ]]
+    [[ $output != *"updates "* ]]   # stopped after the failure
+    [[ $output != *"never reached"* ]] # modules run with errexit
+    [[ $output == *"not installed"* ]] # missing real modules are reported
+    [[ ! -e $R/etc/should-not-exist ]]
+    [[ $(cat "$R/etc/fake-base") == "managed by dsi" ]]
+    run dsi runs
+    [[ $output == *failed* ]]
+}
+
+@test "apply --keep-going continues and reports modules missing required functions" {
+    run dsi --keep-going apply
+    [[ $status != 0 ]]
+    [[ $output == *"firewall     failed"* ]]
+    [[ $output == *"does not define module_verify"* ]]
+    [[ $output == *"updates      failed"* ]]
+    [[ $output == *"headless     ok"* ]]
+}
+
+@test "a second apply of a converged module changes nothing" {
+    dsi apply base
+    run dsi apply base
+    [[ $status == 0 ]]
+    [[ $output == *"base         ok"* && $output != *"(changed)"* ]]
+}
+
+@test "plan is a dry run: no files, no state" {
+    run dsi plan base ssh
+    [[ $status == 0 ]]
+    [[ $output == *"would change"* ]]
+    [[ $(cat "$R/etc/fake-base") == "pristine base" ]]
+    [[ ! -e $R/var/lib/dsi && ! -e $R/etc/ssh ]]
+}
+
+@test "disabled modules are not run; unknown modules are rejected" {
+    run dsi -s SSH_ENABLE=false apply ssh
+    [[ $status == 0 && $output == *"disabled (SSH_ENABLE=false)"* ]]
+    [[ ! -e $R/etc/ssh ]]
+    run dsi apply no-such-module
+    [[ $status != 0 && $output == *"unknown module"* && $output != *success* ]]
+    run dsi rollback --last --module base,nope
+    [[ $status != 0 && $output == *"unknown module 'nope'"* ]]
+}
+
+@test "rollback --last restores the files changed by the last run" {
+    dsi apply base ssh
+    run dsi rollback --last
+    [[ $status == 0 ]]
+    [[ $(cat "$R/etc/fake-base") == "pristine base" ]]
+    [[ ! -e $R/etc/ssh/sshd_config.d/dsi.conf ]]
+    [[ ! -d $R/etc/ssh ]]
+}
+
+@test "remove restores the pre-DSI state across several runs" {
+    dsi apply base
+    printf 'managed by dsi, edited\n' >"$R/etc/fake-base"
+    dsi apply base
+    run dsi remove base
+    [[ $status == 0 ]]
+    [[ $(cat "$R/etc/fake-base") == "pristine base" ]]
+}
+
+@test "verify reports per-module results" {
+    dsi apply base
+    run dsi verify base headless
+    [[ $status == 0 ]]
+    printf 'tampered\n' >"$R/etc/fake-base"
+    run dsi verify base
+    [[ $status != 0 && $output == *"base: verification failed"* ]]
+}
+
+@test "a concurrent run is refused by the lock" {
+    mkdir -p "$R/var/lib/dsi"
+    exec {fd}>"$R/var/lib/dsi/dsi.lock"
+    flock -n "$fd"
+    run dsi apply base
+    exec {fd}>&-
+    [[ $status != 0 && $output == *"another dsi process is running"* ]]
+}
+
+@test "an interrupted earlier run is detected and marked" {
+    dsi apply base
+    id=$(ls "$R/var/lib/dsi/runs" | head -n1)
+    printf 'running\n' >"$R/var/lib/dsi/runs/$id/status"
+    sed -i 's/^pid=.*/pid=999999/' "$R/var/lib/dsi/runs/$id/meta"
+    run dsi apply base
+    [[ $output == *"incomplete earlier run(s): $id"* ]]
+    [[ $(cat "$R/var/lib/dsi/runs/$id/status") == interrupted ]]
+}
+
+@test "apply refuses an unsupported OS unless explicitly allowed" {
+    printf 'ID=ubuntu\nVERSION_ID="24.04"\n' >"$R/etc/os-release"
+    run dsi apply base
+    [[ $status != 0 && $output == *"supports Debian 13"* ]]
+    run dsi -s DSI_ALLOW_UNSUPPORTED_OS=true apply base
+    [[ $status == 0 ]]
+}
+
+@test "first-boot mode records success and implies keep-going" {
+    run dsi --unattended --firstboot apply
+    [[ $output == *"headless     ok"* ]] # reached despite the firewall failure
+    [[ ! -e $R/var/lib/dsi/firstboot.done ]]
+    run dsi --unattended --firstboot apply base headless
+    [[ $status == 0 ]]
+    [[ -e $R/var/lib/dsi/firstboot.done ]]
+}
+
+@test "no temporary directories are left behind" {
+    dsi apply base
+    dsi plan base ssh
+    run dsi plan
+    run find "$BATS_TEST_TMPDIR" -maxdepth 1 -name 'dsi.*'
+    [[ -z $output ]]
+}

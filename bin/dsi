@@ -2,6 +2,10 @@
 # dsi — Debian Server Installer provisioning engine.
 # See `dsi help` and docs/ADMINISTRATION.md.
 set -Eeuo pipefail
+# Run the last element of a pipeline in the current shell, so that
+# `render | ensure_file ...` keeps DSI_CHANGED/DSI_LAST_CHANGED (needs job
+# control off, which is the default for scripts).
+shopt -s lastpipe
 export LC_ALL=C
 umask 022
 
@@ -106,7 +110,10 @@ parse_args() {
                 shift
                 ;;
             --firstboot)
+                # First boot is unattended: one failing module must not stop
+                # the others (dsi-firstboot.service retries later).
                 OPT_FIRSTBOOT=1
+                OPT_KEEP_GOING=1
                 shift
                 ;;
             --keep-going)
@@ -305,6 +312,7 @@ cmd_apply() {
     require_root
     check_supported_os
     local -a mods=()
+    module_check_names "${CMD_ARGS[@]}"
     mapfile -t mods < <(module_select "${CMD_ARGS[@]}")
 
     if ! is_dry_run; then
@@ -388,6 +396,7 @@ cmd_plan() {
 cmd_verify() {
     load_configuration
     local -a mods=()
+    module_check_names "${CMD_ARGS[@]}"
     mapfile -t mods < <(module_select "${CMD_ARGS[@]}")
     local m rc bad=0
     for m in "${mods[@]}"; do
@@ -454,6 +463,11 @@ cmd_rollback() {
                 ;;
             --module)
                 filter=${CMD_ARGS[1]:-}
+                [[ -n $filter ]] || die "rollback: --module needs a module list"
+                local _m
+                for _m in ${filter//,/ }; do
+                    module_exists "$_m" || die "rollback --module: unknown module '$_m'"
+                done
                 CMD_ARGS=("${CMD_ARGS[@]:2}")
                 ;;
             --if-unconfirmed)
@@ -491,6 +505,7 @@ cmd_remove() {
     load_configuration 0 || log_warn "configuration has errors; removal uses journalled state"
     require_root
     local -a mods=()
+    module_check_names "${CMD_ARGS[@]}"
     mapfile -t mods < <(module_select "${CMD_ARGS[@]}")
     confirm "Restore the pre-DSI state for: ${mods[*]}?" || die "aborted"
     is_dry_run || dsi_lock
@@ -551,6 +566,7 @@ _dsi_on_exit() {
 main() {
     parse_args "$@"
     trap _dsi_on_exit EXIT
+    dsi_tmp_init
     case ${CMD:-} in
         '') usage; exit 2 ;;
         version) cmd_version ;;

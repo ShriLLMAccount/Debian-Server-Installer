@@ -35,7 +35,17 @@ load_configuration() {
         die "configuration has errors"
     fi
     validate_type profile "${DSI_CFG[DSI_PROFILE]}" || die "DSI_PROFILE: $VALIDATE_ERR"
-    DSI_PROFILE_RESOLVED=$(profile_resolve "${DSI_CFG[DSI_PROFILE]}")
+    # profile_resolve dies on an unknown profile, but only inside $(...), so
+    # the failure is handled here: strict callers stop; non-strict callers
+    # (validate, status, rollback, remove) get an error recorded below and
+    # continue with the fallback profile so recovery commands keep working.
+    local profile_err=''
+    if ! DSI_PROFILE_RESOLVED=$(profile_resolve "${DSI_CFG[DSI_PROFILE]}") || [[ -z $DSI_PROFILE_RESOLVED ]]; then
+        [[ $strict == 1 ]] && exit 1
+        profile_err="DSI_PROFILE='${DSI_CFG[DSI_PROFILE]}': unknown profile"
+        DSI_PROFILE_RESOLVED=$DSI_PROFILE_FALLBACK
+        log_warn "continuing with the $DSI_PROFILE_FALLBACK profile"
+    fi
 
     # Pass 2: defaults < profile < config file < --set.
     config_init_defaults
@@ -47,7 +57,13 @@ load_configuration() {
     [[ -n $OPT_PROFILE ]] && config_set_override "DSI_PROFILE=$OPT_PROFILE"
     ((OPT_KEEP_GOING == 1)) && DSI_CFG[DSI_KEEP_GOING]=true
 
-    if ! config_validate; then
+    local valid=0
+    config_validate || valid=1
+    if [[ -n $profile_err ]]; then
+        DSI_CFG_ERRORS+=("$profile_err")
+        valid=1
+    fi
+    if ((valid != 0)); then
         config_print_errors
         if [[ $strict == 1 ]]; then
             die "configuration is invalid (${#DSI_CFG_ERRORS[@]} error(s))"

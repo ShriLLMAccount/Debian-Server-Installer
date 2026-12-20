@@ -1,4 +1,5 @@
 # Shared helpers for the bats suites. Load with: load ../helpers/common
+# shellcheck shell=bash disable=SC2154  # $output is set by bats `run`
 #
 # A bats test fails on the first failing command, but bash's errexit ignores
 # negated commands: a line such as `! grep -q x file` can never fail a test.

@@ -169,3 +169,39 @@ interactive partitioning flow; `write-usb.sh` writing a real device;
 **Next:** commit; task 6 (bash unit tests, Debian container tests, QEMU
 harness, `scripts/run-tests.sh`, CI); then request mirror access for a real
 Debian 13 VM installation.
+
+## 2026-12-20 06:10 — Task 6: bash unit tests (in progress; checkpoint)
+
+**Changes made:** `tests/unit/validate.bats` (15), `config.bats` (17),
+`state.bats` (18), `runner.bats` (13, real `dsi` CLI with fake modules and
+`--root`), `tests/helpers/lib.bash`; `.gitignore` (compiled Python files had
+been committed and would have been staged onto the ISO — removed from git).
+
+**Bugs found by these tests and fixed (all regression-tested):**
+1. Modules never ran with working errexit (`( set -e ) || rc` context) — a
+   failing command did not stop a module; mid-module failures could be
+   reported as success. Fixed by ADR-016 (process per module action).
+2. `render | ensure_file` lost change flags in a pipeline subshell — skipped
+   service reloads/apt updates and no SSH/firewall auto-revert scheduling.
+   Fixed with `shopt -s lastpipe` (ADR-016).
+3. `dsi apply no-such-module` reported success (die inside process
+   substitution); also `rollback --module` accepted unknown names.
+4. An unknown profile in an `if`/`||` caller (e.g. `dsi validate`) continued
+   with an empty profile and reported the configuration valid.
+5. `--firstboot` did not imply `--keep-going` as designed and documented.
+6. Every `$(dsi_tmpdir)` call created and leaked a new /tmp directory (367
+   found in this container).
+7. Proxy ports with leading zeros broke the validator (octal arithmetic).
+8. Run IDs could collide within one second in one process; run listing order
+   for suffixed IDs.
+9. Latent errexit failures exposed by fix 1: `hw_external_displays_connected`
+   and other list helpers returned the status of their last loop iteration
+   (gpu module aborted with no external display); `hw_applesmc_dir` failed
+   on non-Apple machines (cooling verify).
+
+**Tests executed:** 112 bats tests (unit + integration) pass; 74 pytest pass;
+ShellCheck/ruff/black clean; dry-run plan of all modules on five simulated
+machines passes (plus optional paths: Tailscale, containers, dGPU off, SMC).
+
+**Next:** commit; Debian 13 container integration tests (real apply paths
+under `--root` and in `debian:trixie`), `scripts/run-tests.sh`, CI workflow.

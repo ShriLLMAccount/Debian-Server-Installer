@@ -109,6 +109,8 @@ die() {
 is_dry_run() { [[ $DSI_DRY_RUN == 1 ]]; }
 
 # Mark that the current module changed (or, in dry-run, would change) state.
+# Callers that pipe into ensure_* rely on `shopt -s lastpipe` (set by bin/dsi
+# and module_exec); without it the flags would be lost in a subshell.
 mark_changed() {
     DSI_CHANGED=1
     DSI_LAST_CHANGED=1
@@ -216,10 +218,23 @@ is_remote_session() {
     [[ -n ${SSH_CONNECTION:-} || -n ${SSH_CLIENT:-} || -n ${SSH_TTY:-} ]]
 }
 
-# Temporary directory for this process, cleaned up by dsi_cleanup_tmp.
-dsi_tmpdir() {
+# Create this process's temporary directory. Must run in the main shell
+# (not inside $(...)) so that DSI_TMP is shared by every later call,
+# including module subshells; dsi_cleanup_tmp removes it on exit.
+dsi_tmp_init() {
     if [[ -z ${DSI_TMP:-} || ! -d ${DSI_TMP:-} ]]; then
         DSI_TMP=$(mktemp -d "${TMPDIR:-/tmp}/dsi.XXXXXX")
+        export DSI_TMP
+    fi
+}
+
+# Print the temporary directory. Usually called as $(dsi_tmpdir), i.e. in a
+# subshell: without a prior dsi_tmp_init each call would create (and leak)
+# a new directory, so that case is an internal error.
+dsi_tmpdir() {
+    if [[ -z ${DSI_TMP:-} || ! -d ${DSI_TMP:-} ]]; then
+        log_error "internal error: dsi_tmp_init was not called"
+        return 1
     fi
     printf '%s' "$DSI_TMP"
 }

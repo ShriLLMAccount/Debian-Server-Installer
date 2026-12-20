@@ -26,7 +26,16 @@ state_begin_run() {
     fi
     mkdir -p "$DSI_STATE_DIR/runs" "$DSI_STATE_DIR/originals" "$DSI_LOG_DIR"
     chmod 0700 "$DSI_STATE_DIR" "$DSI_STATE_DIR/runs" "$DSI_STATE_DIR/originals" 2>/dev/null || true
-    DSI_RUN_ID="$(date -u +%Y%m%dT%H%M%SZ)-$$"
+    # Never reuse a run directory (same second and PID, e.g. a rollback run
+    # started by the process that just finished a run).
+    local base n=0
+    base="$(date -u +%Y%m%dT%H%M%SZ)-$$"
+    DSI_RUN_ID=$base
+    until mkdir -- "$DSI_STATE_DIR/runs/$DSI_RUN_ID" 2>/dev/null; do
+        n=$((n + 1))
+        ((n < 100)) || die "cannot create a run directory under $DSI_STATE_DIR/runs"
+        DSI_RUN_ID="$base.$n"
+    done
     DSI_RUN_DIR="$DSI_STATE_DIR/runs/$DSI_RUN_ID"
     mkdir -p "$DSI_RUN_DIR/backup"
     {
@@ -66,7 +75,8 @@ state_journal() {
 state_list_runs() {
     local d id st
     [[ -d $DSI_STATE_DIR/runs ]] || return 0
-    for d in "$DSI_STATE_DIR"/runs/*/; do
+    # Glob without a trailing slash so "ID" sorts before "ID.1" (same second).
+    for d in "$DSI_STATE_DIR"/runs/*; do
         [[ -d $d ]] || continue
         id=$(basename "$d")
         st=$(cat "$d/status" 2>/dev/null || echo unknown)
@@ -312,9 +322,6 @@ ensure_symlink() {
     mark_changed
 }
 
-# ensure_block PATH NAME [MODE] [OWNER] < block-content
-# Manage a marked block inside a file that DSI does not own (e.g. /etc/hosts).
-# An existing file keeps its mode.
 # fs_follow_symlink PATH — print the logical path (inside the target root)
 # that PATH resolves to, so edits of e.g. /etc/default/locale -> ../locale.conf
 # go to the real file instead of replacing the link.
@@ -336,6 +343,9 @@ fs_follow_symlink() {
     done
 }
 
+# ensure_block PATH NAME [MODE] [OWNER] < block-content
+# Manage a marked block inside a file that DSI does not own (e.g. /etc/hosts).
+# An existing file keeps its mode.
 ensure_block() {
     local path=$1 name=$2 mode=${3:-0644} owner=${4:-root:root} target begin end block line in_block=0 found=0
     path=$(fs_follow_symlink "$path") || return 1
@@ -483,7 +493,7 @@ state_original_paths_for_module() {
 state_journal_for_module() {
     local module=$1 d
     [[ -d $DSI_STATE_DIR/runs ]] || return 0
-    for d in "$DSI_STATE_DIR"/runs/*/; do
+    for d in "$DSI_STATE_DIR"/runs/*; do
         [[ -f $d/journal.tsv ]] || continue
         awk -F'\t' -v m="$module" '$2 == m' "$d/journal.tsv"
     done

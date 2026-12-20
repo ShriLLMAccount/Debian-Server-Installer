@@ -1,0 +1,19 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+# Build and test outputs
+/build/
+/out/
+*.iso
+*.iso.sha256
+*.iso.BUILD-INFO
+*.qcow2
+*.img
+/tests/virtual-machine/work/
+# Local configuration and keys must never be committed
+/dsi.conf
+*.local.conf
+id_*
+!id_*.pub

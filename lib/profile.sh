@@ -14,6 +14,7 @@ profile_list() {
     for d in "$DSI_HOME"/profiles/*/; do
         [[ -f $d/profile.meta ]] && basename "$d"
     done
+    return 0 # list functions succeed when the list is empty
 }
 
 profile_exists() {

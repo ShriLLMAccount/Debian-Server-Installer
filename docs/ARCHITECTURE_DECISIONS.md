@@ -282,3 +282,39 @@ the repository checkout (which may move, and is wrong under `--root`).
   schema-validated values). Short hardware-control oneshot units stay inline
   in their modules.
 
+
+---
+
+## ADR-016 — Each module action runs in its own bash process
+
+**Context.** Modules were run as `( set -Eeuo pipefail; ... ) || rc=$?`.
+Bash ignores errexit for every command run from an `||`/`&&`/`if` context,
+including commands inside subshells and functions, even after an explicit
+`set -e` there (verified: subshell, background job and nested function
+variants all continue after `false`). Modules therefore did not stop at a
+failing command, and a failure that was not the module's last command was
+reported as success. Separately, `render | ensure_file ...` ran
+`ensure_file` in a pipeline subshell, so its change flags were lost: dependent
+reloads (sshd, daemon-reload, mbpfan, `apt-get update`) could be skipped and
+SSH/firewall changes were not seen as "changed", which disarmed the
+auto-revert safety net for remote sessions.
+
+**Decision.**
+- `module_exec` starts `lib/run-module.sh` as a new `bash` process for every
+  module action. A new process has working errexit regardless of how the
+  caller invoked `module_exec`.
+- The effective configuration and engine state are passed as a `declare -p`
+  snapshot (`_module_state_save`) in the parent's private `mktemp -d`
+  directory (mode 0700, owner checked by the runner). This is internal state
+  produced by bash itself from validated values; user configuration files
+  are still only parsed (ADR-005).
+- `shopt -s lastpipe` is set in `bin/dsi`, in the runner and in the test
+  helpers, so the last element of a pipeline (`... | ensure_file`) runs in
+  the current shell. Scripts run without job control, which lastpipe needs.
+- List-printing helpers end with an explicit `return 0`; predicates keep
+  their status semantics. Callers check for empty output.
+
+**Consequences.** Latent failures hidden by the old runner now surface as
+module failures (two were found by dry runs on fixtures and fixed).
+`tests/unit/runner.bats` asserts that a failing command stops a module and
+that piped writes count as changes.

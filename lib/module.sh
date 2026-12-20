@@ -144,6 +144,16 @@ module_enabled() {
     cfg_true "$key"
 }
 
+# module_check_names NAME... — die on unknown module names. Call it as a plain
+# command before `mapfile ... < <(module_select ...)`: a die inside the
+# process substitution would not stop the caller.
+module_check_names() {
+    local w
+    for w in "$@"; do
+        module_exists "$w" || die "unknown module '$w' (available: ${DSI_MODULE_ORDER[*]})"
+    done
+}
+
 # Order a user-supplied module list canonically; die on unknown names.
 module_select() {
     local want=("$@") m w out=()
@@ -166,65 +176,23 @@ module_select() {
     printf '%s\n' "${out[@]}"
 }
 
-# module_exec ACTION NAME  — run one module action in an isolated subshell.
+# module_exec ACTION NAME  — run one module action in a separate bash process.
 # Writes "<name> <status> <changed>" to $DSI_MODULE_RESULTS.
+#
+# Why a process and not a ( subshell ): callers use `module_exec ... || rc=$?`,
+# and bash ignores errexit for everything run from an `||`/`if` context,
+# subshells included, even after an explicit `set -e` inside them. A failing
+# command in a module would then not stop the module (and a failure that is
+# not the last command would be reported as success). A fresh process gets
+# working errexit. The effective configuration is handed over as a
+# `declare -p` snapshot in the private DSI_TMP directory (ADR-016).
 module_exec() {
-    local action=$1 name=$2 rc=0 changed_file
+    local action=$1 name=$2 rc=0 changed_file state
     changed_file=$(mktemp "$(dsi_tmpdir)/changed.XXXXXX")
-    # shellcheck disable=SC2030,SC2031  # module state is intentionally subshell-local
-    (
-        set -Eeuo pipefail
-        DSI_MODULE=$name
-        DSI_CHANGED=0
-        MODULE_DIR="$DSI_HOME/modules/$name"
-        trap 'printf "%s" "$DSI_CHANGED" >"'"$changed_file"'"' EXIT
-        if [[ ! -f $MODULE_DIR/module.sh ]]; then
-            log_error "module '$name' has no module.sh"
-            exit 1
-        fi
-        # shellcheck source=/dev/null
-        source "$MODULE_DIR/module.sh" || exit 1
-        local fn
-        for fn in module_supported module_apply module_verify; do
-            if ! declare -F "$fn" >/dev/null; then
-                log_error "module '$name' does not define $fn"
-                exit 1
-            fi
-        done
-        case $action in
-            apply)
-                if ! module_supported; then
-                    exit "$DSI_RC_SKIPPED"
-                fi
-                module_apply
-                ;;
-            verify)
-                if ! module_supported >/dev/null 2>&1; then
-                    exit "$DSI_RC_SKIPPED"
-                fi
-                module_verify
-                ;;
-            remove)
-                if declare -F module_remove >/dev/null; then
-                    module_remove
-                else
-                    module_remove_default
-                fi
-                if declare -F module_reconcile >/dev/null; then
-                    module_reconcile
-                fi
-                ;;
-            reconcile)
-                if declare -F module_reconcile >/dev/null; then
-                    module_reconcile
-                fi
-                ;;
-            *)
-                log_error "unknown module action '$action'"
-                exit 2
-                ;;
-        esac
-    ) || rc=$?
+    state=$(mktemp "$(dsi_tmpdir)/state.XXXXXX")
+    _module_state_save >"$state"
+    "${BASH:-bash}" "$DSI_HOME/lib/run-module.sh" "$action" "$name" "$state" "$changed_file" || rc=$?
+    rm -f -- "$state"
     local changed
     changed=$(cat "$changed_file" 2>/dev/null || echo 0)
     rm -f -- "$changed_file"
@@ -235,6 +203,62 @@ module_exec() {
         printf '%s %s %s\n' "$name" "$status" "${changed:-0}" >>"$DSI_MODULE_RESULTS"
     fi
     return "$rc"
+}
+
+# Print the engine state a module process needs, as `declare -p` lines.
+_module_state_save() {
+    local v
+    for v in DSI_HOME DSI_ROOT DSI_SYSFS_ROOT DSI_DRY_RUN DSI_ASSUME_YES DSI_VERBOSE DSI_QUIET \
+        DSI_UNATTENDED DSI_LOG_FILE DSI_RUN_ID DSI_RUN_DIR DSI_TMP DSI_MODULE_RESULTS \
+        DSI_PROFILE_RESOLVED DSI_CONFIG_FILE DSI_SYSTEMD_RUN_DIR OPT_FIRSTBOOT; do
+        if [[ -v $v ]]; then declare -p "$v"; fi
+    done
+    declare -p DSI_SCHEMA_KEYS DSI_SCHEMA_TYPE DSI_SCHEMA_DEFAULT DSI_CFG DSI_CFG_SRC
+}
+
+# _module_run_action ACTION — body of lib/run-module.sh (module already sourced).
+# Must be called as a plain command so that errexit applies to the module.
+_module_run_action() {
+    local fn
+    for fn in module_supported module_apply module_verify; do
+        if ! declare -F "$fn" >/dev/null; then
+            log_error "module '$DSI_MODULE' does not define $fn"
+            exit 1
+        fi
+    done
+    case $1 in
+        apply)
+            if ! module_supported; then
+                exit "$DSI_RC_SKIPPED"
+            fi
+            module_apply
+            ;;
+        verify)
+            if ! module_supported >/dev/null 2>&1; then
+                exit "$DSI_RC_SKIPPED"
+            fi
+            module_verify
+            ;;
+        remove)
+            if declare -F module_remove >/dev/null; then
+                module_remove
+            else
+                module_remove_default
+            fi
+            if declare -F module_reconcile >/dev/null; then
+                module_reconcile
+            fi
+            ;;
+        reconcile)
+            if declare -F module_reconcile >/dev/null; then
+                module_reconcile
+            fi
+            ;;
+        *)
+            log_error "unknown module action '$1'"
+            exit 2
+            ;;
+    esac
 }
 
 # Restore a unit to a recorded previous state.

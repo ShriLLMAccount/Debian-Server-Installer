@@ -274,7 +274,7 @@ v_proxy_url() {
     local v=$1 port
     [[ -z $v ]] && return 0
     if [[ $v =~ ^http://([a-z0-9.-]+|\[[0-9a-fA-F:]+\])(:([0-9]{1,5}))?/?$ ]]; then
-        port=${BASH_REMATCH[3]:-80}
+        port=$((10#${BASH_REMATCH[3]:-80}))
         if ((port >= 1 && port <= 65535)); then
             [[ ${BASH_REMATCH[1]} == \[* ]] && return 0
             v_domain "${BASH_REMATCH[1]}" && return 0
