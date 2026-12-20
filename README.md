@@ -95,9 +95,12 @@ Details: [`docs/SECURITY_MODEL.md`](docs/SECURITY_MODEL.md).
 | [`docs/BATTERY.md`](docs/BATTERY.md) | Charge limits, Apple SMC gate |
 | [`docs/MONITORING.md`](docs/MONITORING.md) | Snapshots, SMART, RAPL logger, thermal test |
 | [`docs/SECURITY_MODEL.md`](docs/SECURITY_MODEL.md) | Threat model and safeguards |
+| [`SECURITY.md`](SECURITY.md) | Reporting vulnerabilities, scope |
 | [`docs/ARCHITECTURE_DECISIONS.md`](docs/ARCHITECTURE_DECISIONS.md) | ADR-001…016 |
 | [`docs/TEST_RESULTS.md`](docs/TEST_RESULTS.md), [`docs/KNOWN_ISSUES.md`](docs/KNOWN_ISSUES.md) | What was tested, how, and what is open |
 | [`tests/virtual-machine/README.md`](tests/virtual-machine/README.md) | QEMU installation tests |
+| [`docs/HARDWARE_VALIDATION_REQUIRED.md`](docs/HARDWARE_VALIDATION_REQUIRED.md) | Checks still needed on the physical laptops |
+| [`CHANGELOG.md`](CHANGELOG.md) | Release notes and bugs fixed during development |
 
 ## Development
 

@@ -193,3 +193,6 @@ Docker Engine and Compose from the Debian archive (default) or Docker's
 repository (`CONTAINERS_SOURCE=docker-ce`, fingerprint-checked). Log
 rotation in `/etc/docker/daemon.json`. No containers are started. Adding the
 admin user to the `docker` group is opt-in because it is root-equivalent.
+Ports that containers publish bypass the DSI firewall's input chain (Docker
+inserts its own rules); bind them to `127.0.0.1` unless they should be
+reachable from the network.

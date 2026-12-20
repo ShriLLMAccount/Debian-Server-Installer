@@ -1,0 +1,88 @@
+# Changelog
+
+All notable changes to this project are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
+[Semantic Versioning](https://semver.org/).
+
+## [0.9.0-rc1] — unreleased
+
+First release candidate. Not yet validated on physical hardware; see
+`docs/HARDWARE_VALIDATION_REQUIRED.md` and `docs/TEST_RESULTS.md`.
+
+### Added
+
+- **Provisioning engine** (`bin/dsi`): `detect`, `profiles`, `plan`, `apply`, `verify`, `status`,
+  `remove`, `rollback`, `confirm`, `configure`, `config`, `validate`,
+  `modules`, `runs`, `wifi-add`, `version`. Works on a fresh installation (first boot)
+  and on an existing Debian 13 system. Idempotent, dry-run (`plan`),
+  per-module selection, unattended runs from a configuration file, a journal
+  and backups for every change, rollback by run and module.
+- **Configuration**: `KEY=VALUE` files validated against
+  `configuration/schema.conf` (types for disk paths, users, hostnames,
+  networks, ports, fingerprints, …) and never sourced. Layers: defaults →
+  hardware profile → `/etc/dsi/dsi.conf` → `--set`.
+- **Hardware detection and profiles**: generic x86-64, MacBookPro11,5,
+  HP EliteBook 8440p, Acer Aspire V7; BIOS and UEFI; graceful degradation
+  when hardware features are missing.
+- **Modules**: base, networking, ssh, firewall (nftables), updates,
+  tailscale (opt-in, never joins automatically), headless, power (TLP,
+  turbo, CPU policy, PowerTOP diagnostics), cooling (mbpfan on Apple),
+  battery (kernel thresholds; Apple SMC behind a separate opt-in), gpu
+  (optional dGPU power-down, off by default), monitoring, diagnostics,
+  containers (opt-in Docker Engine + Compose, no workloads).
+- **Remote-session safety net**: ssh/firewall changes made over SSH need
+  confirmation and are reverted automatically unless `dsi confirm` is run
+  from a new session.
+- **Fresh-install automation** (`installer/`): preseed generator, ISO
+  remastering of the official Debian 13 netinst (checksum-verified), first
+  boot provisioning service, `write-usb.sh` with typed confirmation, and
+  VM-test media guarded to run only on QEMU/KVM with a disposable disk.
+- **Python tools** (standard library only): `dsi-sysmon` snapshots,
+  `dsi-rapl-logger` (one-minute CPU energy records with wrap, gap and
+  plausibility handling), `dsi-power-summary` (daily/weekly/monthly),
+  `dsi-thermal-test` (stress-ng with CPU/battery/AC/sensor cut-offs, never
+  run automatically).
+- **Tests**: ShellCheck, ruff, black, configuration, secret and third-party
+  checks; bats unit tests with simulated sysfs/procfs; pytest; Debian 13
+  container scenarios; ISO remaster tests; a QEMU harness for unattended
+  BIOS/UEFI installs on disposable disks (`tests/virtual-machine/`); GitHub
+  Actions CI.
+- **Documentation**: README, installation, administration, modules,
+  networking, battery, monitoring, recovery, security model, architecture
+  decisions (ADR-001 to ADR-016), known issues, hardware validation
+  checklist, test results, handoff notes.
+
+### Fixed during development
+
+Bugs found by the test tiers before the first release candidate:
+
+1. Modules ran without working errexit, so a failing command could be
+   reported as success (now one process per module action, ADR-016).
+2. Change flags were lost in `render | ensure_file` pipelines, which skipped
+   reloads and the SSH/firewall auto-revert (`shopt -s lastpipe`).
+3. `dsi apply <unknown-module>` reported success; `rollback --module`
+   accepted unknown names.
+4. An unknown profile could pass `dsi validate`.
+5. `--firstboot` did not imply `--keep-going`.
+6. Temporary directories leaked on every call.
+7. Proxy ports with leading zeros broke validation (octal arithmetic).
+8. Run IDs could collide within one second.
+9. List helpers returned the status of their last loop iteration, aborting
+   modules under errexit.
+10. The firewall module widened `/etc/dsi` permissions, and removal did not
+    restore them; directory mode/owner changes are now journalled.
+11. **Safety:** `sudo dsi apply` over SSH was not recognised as remote,
+    because sudo removes `SSH_*` variables, so no auto-revert was armed. Now
+    detected through the process ancestry and logind.
+12. Without systemd, the revert timer inherited the run lock and its
+    rollback was always refused.
+13. The documented confirmation prompt for ssh/firewall over SSH was
+    missing.
+14. Debian's own isolinux menus (`gtk.cfg`, `spkgtk.cfg`) overrode the DSI
+    boot entry, so unattended installs sat in the graphical installer
+    (found by a real Debian 13 VM install).
+15. Preseeding the language without the country made the installer ask for
+    the location (found by a real VM install).
+16. The VM disk serial was longer than virtio-blk's 20-byte limit, so the
+    installer guard (correctly) refused the disposable disk (found by a real
+    VM install).
