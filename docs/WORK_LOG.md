@@ -489,3 +489,32 @@ step) and read-back.
 
 Tests: new `tests/unit/battery.bats` (4 tests through the real `dsi` on the
 fixture); the two opt-out tests fail on the previous module.
+
+## 2026-12-20 19:55 — BIOS run 5 result; bug 29 (first-boot deadlock)
+
+**BIOS run 5** (07:52–09:51, stopped by the 2-hour limit on background
+tasks; no QEMU or relay process left behind). Passed: unattended install
+(37 min under TCG), SSH reachable, VM guard ran at both stages, admin key
+login, BIOS firmware, Debian 13, root on the disposable virtio disk, sudo,
+sshd password/root login off, firewall table loaded with policy drop,
+Tailscale not joined, logs written, revert after timeout, SSH reachable
+after revert and after reboot, firewall loaded at boot, lid policy
+persisted. Failed: first-boot provisioning never finished; every later
+failure (verify, re-apply, confirm, monitoring/diagnostics missing) was
+the run lock still held by that hung process.
+
+**Bug 29:** the first-boot journal stops in `power` right after writing
+`/etc/tlp.d/50-dsi-power.conf`; the next step is `systemctl enable --now
+tlp.service`. `tlp.service` is `After=multi-user.target`, and
+multi-user.target is implicitly ordered after every unit it wants,
+including `dsi-firstboot.service`: the start job could never run, and
+`systemctl start` waited for it forever (again after the reboot). Fixes:
+`dsi-firstboot.service` uses `DefaultDependencies=no` with the ordering
+listed explicitly, so multi-user.target no longer waits for it; and
+`svc_enable --now`, `svc_disable --now`, `svc_restart` and
+`svc_reload_or_restart` bound the systemctl job wait
+(`DSI_SVC_JOB_TIMEOUT`, 300 s), warning and continuing on a timeout (the
+job stays queued). Tests: `tests/unit/system.bats` (fake systemctl that
+never returns; the two timeout tests fail on the previous helpers) and a
+static check of the unit. Fast tier and container tier (11/11) pass. The
+deadlock itself needs a real systemd: BIOS run 6 checks it.

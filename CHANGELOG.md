@@ -126,3 +126,8 @@ Bugs found by the test tiers before the first release candidate:
     `BFCL` at every boot while the module reported the method as disabled.
     The next `dsi apply battery` now removes the service (without an SMC
     write) and `dsi verify` reports a leftover service as drift (audit).
+29. First-boot provisioning hung forever in the power module: multi-user.
+    target waited for `dsi-firstboot.service`, and `systemctl enable --now
+    tlp.service` waited for multi-user.target (a deadlock). The first-boot
+    unit no longer delays multi-user.target, and blocking systemctl jobs
+    started by DSI have a time limit (found by a real VM install).

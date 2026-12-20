@@ -2,10 +2,19 @@
 # installation; /var/lib/dsi/firstboot.done is written after success or after
 # three failed attempts (counted across retries and reboots), which stops
 # further runs. Logs: journalctl -u dsi-firstboot
+#
+# DefaultDependencies=no: otherwise multi-user.target (which wants this unit)
+# is ordered after it, and `dsi apply` starting a unit that is itself
+# ordered after multi-user.target (tlp.service is) waits for a job that can
+# only run once this unit has finished: a deadlock. The ordering that
+# DefaultDependencies would add is listed explicitly instead.
 [Unit]
 Description=DSI first-boot provisioning
+DefaultDependencies=no
 Wants=network-online.target
-After=network-online.target time-sync.target
+After=sysinit.target basic.target network-online.target time-sync.target
+Conflicts=shutdown.target
+Before=shutdown.target
 ConditionPathExists=!/var/lib/dsi/firstboot.done
 ConditionPathExists=/etc/dsi/dsi.conf
 

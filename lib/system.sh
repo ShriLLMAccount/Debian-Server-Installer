@@ -12,6 +12,23 @@ _systemctl() {
     fi
 }
 
+# _svc_job VERB UNIT — systemctl start/stop/restart/reload-or-restart with a
+# time limit. These wait for the unit's job, and a job ordered after
+# something that waits for this dsi run (an ordering cycle, e.g. a unit
+# ordered after multi-user.target started from first-boot provisioning)
+# would wait forever. On timeout systemctl gives up but the job stays queued
+# and runs later; dsi warns and carries on (`dsi verify` sees the result).
+DSI_SVC_JOB_TIMEOUT=${DSI_SVC_JOB_TIMEOUT:-300}
+_svc_job() {
+    local verb=$1 unit=$2 rc=0
+    run_cmd timeout "$DSI_SVC_JOB_TIMEOUT" systemctl "$verb" "$unit" || rc=$?
+    if ((rc == 124)); then
+        log_warn "systemctl $verb $unit did not finish within ${DSI_SVC_JOB_TIMEOUT}s; the job stays queued (see: systemctl list-jobs)"
+        return 0
+    fi
+    return "$rc"
+}
+
 # True when we can talk to a running systemd (live system only).
 systemd_running() {
     is_live_system && [[ -d ${DSI_SYSTEMD_RUN_DIR:-/run/systemd/system} ]] && have_cmd systemctl
@@ -81,7 +98,7 @@ svc_enable() {
         if is_dry_run; then
             log_dry "start $unit"
         else
-            run_cmd systemctl start "$unit" || return 1
+            _svc_job start "$unit" || return 1
             log_change "started $unit"
         fi
         mark_changed
@@ -98,7 +115,7 @@ svc_disable() {
         if is_dry_run; then
             log_dry "stop $unit"
         else
-            run_cmd systemctl stop "$unit" || return 1
+            _svc_job stop "$unit" || return 1
             log_change "stopped $unit"
         fi
         mark_changed
@@ -164,7 +181,7 @@ svc_restart() {
         log_dry "restart $unit"
         return 0
     fi
-    run_cmd systemctl restart "$unit"
+    _svc_job restart "$unit"
 }
 
 svc_reload_or_restart() {
@@ -178,7 +195,7 @@ svc_reload_or_restart() {
         log_dry "reload-or-restart $unit"
         return 0
     fi
-    run_cmd systemctl reload-or-restart "$unit"
+    _svc_job reload-or-restart "$unit"
 }
 
 # Revert a journalled unit operation (used by rollback/remove).
