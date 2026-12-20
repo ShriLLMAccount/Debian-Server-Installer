@@ -518,3 +518,21 @@ job stays queued). Tests: `tests/unit/system.bats` (fake systemctl that
 never returns; the two timeout tests fail on the previous helpers) and a
 static check of the unit. Fast tier and container tier (11/11) pass. The
 deadlock itself needs a real systemd: BIOS run 6 checks it.
+
+## 2026-12-20 20:15 — audit: thermal stress diagnostic
+
+Reviewed `python/dsi/thermal_stress.py` (cut-offs, sensor loss, AC, signal
+and cleanup paths): the process-group cleanup, invalid-reading counter,
+second pre-flight inside `run_test` and the no-auto-run rule hold up.
+
+**Bug 30:** (a) `THERMAL_SAMPLE_SECONDS` allowed 60 s; the owner's data
+shows Turbo reaching 92 °C within seconds, so the cut-off could be passed
+by a wide margin between checks. Now 1–5 s (schema and tool). (b) A CPU
+cut-off at or above TjMax (schema allowed 105 °C) can never trigger,
+because the CPU throttles itself first; the tool now reads the CPU's own
+`temp*_crit` (new `sensors.cpu_critical_temp`) and refuses a cut-off less
+than 5 °C below it. Fixtures gained TjMax for the MacBook (100 °C) and the
+HP 8440p (105 °C). (c) `--duration infh` raised OverflowError (traceback);
+now a usage error. Tests: interval bounds, critical-temperature refusal
+(workload never started), sensor lookup on three fixtures, duration
+error; 6 of them fail on the previous code. pytest 121 passed.

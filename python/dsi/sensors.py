@@ -111,6 +111,32 @@ def cpu_package_temp(temps: list[Reading] | None = None) -> Reading | None:
     return None
 
 
+def cpu_critical_temp(temps: list[Reading] | None = None) -> float | None:
+    """The CPU's own critical temperature (hwmon ``temp*_crit``, coretemp's
+    TjMax) for the sensor group cpu_package_temp() would use, or None.
+
+    The lowest value is returned when there are several packages or cores.
+    """
+    temps = all_temperatures() if temps is None else temps
+    valid = [t for t in temps if _in_range(t.value, CPU_TEMP_RANGE) and t.source.endswith("_input")]
+    groups = [
+        [t for t in valid if t.chip == "coretemp" and t.label.startswith("Package id")],
+        [t for t in valid if t.chip in ("k10temp", "zenpower") and t.label in ("Tdie", "Tctl")],
+        [t for t in valid if t.chip == "coretemp" and t.label.startswith("Core")],
+    ]
+    for group in groups:
+        crits = []
+        for t in group:
+            raw = read_int(sys_path(t.source[: -len("_input")] + "_crit"))
+            if raw is not None and _in_range(raw / 1000.0, CPU_TEMP_RANGE):
+                crits.append(raw / 1000.0)
+        if crits:
+            return min(crits)
+        if group:
+            return None
+    return None
+
+
 def gpu_temps(temps: list[Reading] | None = None) -> list[Reading]:
     temps = all_temperatures() if temps is None else temps
     return [t for t in temps if t.chip in GPU_CHIPS and _in_range(t.value, GPU_TEMP_RANGE)]

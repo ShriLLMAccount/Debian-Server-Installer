@@ -251,7 +251,7 @@
 #THERMAL_REQUIRE_AC=true
 # Thermal test battery sensor (auto, none, label:TB0T, chip:...) [sensor]
 #THERMAL_BATTERY_SENSOR=auto
-# Thermal test sampling interval (seconds) [int:1:60]
+# Thermal test sampling interval (seconds) [int:1:5]
 #THERMAL_SAMPLE_SECONDS=2
 
 # --- Containers ---------------------------------------------------------------

@@ -34,6 +34,15 @@ def test_hp_8440p_falls_back_to_hottest_core(machine):
     assert cpu.value == 54.0
 
 
+def test_cpu_critical_temperature(machine):
+    machine("macbookpro11-5")
+    assert sensors.cpu_critical_temp() == 100.0
+    machine("hp-8440p")  # no package sensor: the cores' TjMax
+    assert sensors.cpu_critical_temp() == 105.0
+    machine("thinkpad-amd")  # not exposed
+    assert sensors.cpu_critical_temp() is None
+
+
 def test_amd_tctl(machine):
     machine("thinkpad-amd")
     cpu = sensors.cpu_package_temp()

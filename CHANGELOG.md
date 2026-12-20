@@ -131,3 +131,9 @@ Bugs found by the test tiers before the first release candidate:
     tlp.service` waited for multi-user.target (a deadlock). The first-boot
     unit no longer delays multi-user.target, and blocking systemctl jobs
     started by DSI have a time limit (found by a real VM install).
+30. The thermal test accepted a sampling interval of up to 60 s (a CPU
+    with Turbo can pass the cut-off by ~20 °C in that time) and a CPU
+    cut-off at or above the CPU's own critical temperature, where the
+    cut-off can never trigger. The interval is now 1–5 s and such a cut-off
+    is refused before the workload starts. An unparseable `--duration`
+    (`infh`) gave a traceback instead of exit 3 (audit).

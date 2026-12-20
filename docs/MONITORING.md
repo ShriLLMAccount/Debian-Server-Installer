@@ -126,13 +126,19 @@ Before starting (exit 2 = refused), it checks for:
 - `stress-ng` installed
 - a valid CPU temperature
 - the CPU at least 5 °C below its cut-off
+- the cut-off at least 5 °C below the CPU's own critical temperature
+  (TjMax, from the hwmon `temp*_crit` attribute) when the CPU exposes it:
+  above that point the CPU throttles itself, and the cut-off would never
+  trigger
 - the battery at least 3 °C below its cut-off, if a battery sensor is
   expected
 - AC power online, when `THERMAL_REQUIRE_AC=true` and the machine has a
   battery (if AC cannot be verified, it refuses)
 - your confirmation (`--yes` skips the prompt)
 
-During the run, it stops the workload (exit 1) when:
+During the run it reads the sensors every `THERMAL_SAMPLE_SECONDS`
+(default 2, at most 5: with Turbo a CPU can climb ~20 °C within seconds)
+and stops the workload (exit 1) when:
 
 - the CPU reaches `THERMAL_CPU_CUTOFF_C` (MacBook profile: 90 °C)
 - the battery reaches `THERMAL_BATTERY_CUTOFF_C` (45 °C)

@@ -3,7 +3,8 @@
 Never started by provisioning: an operator runs `dsi-thermal-test`.
 
 Pre-flight (refuses to start, exit 2): stress-ng missing; no valid CPU
-temperature; CPU or battery already near its cut-off; battery sensor
+temperature; CPU or battery already near its cut-off; CPU cut-off not 5 C
+below the CPU's own critical temperature (when exposed); battery sensor
 required but missing; AC required but not online (or not verifiable on a
 machine with a battery); no confirmation.
 
@@ -36,6 +37,8 @@ from .common import atomic_write, cfg_bool, cfg_int, iso_utc, log, parse_config
 INVALID_LIMIT = 2  # consecutive bad readings before stopping
 PREFLIGHT_CPU_MARGIN_C = 5.0
 PREFLIGHT_BATTERY_MARGIN_C = 3.0
+CRIT_MARGIN_C = 5.0  # the cut-off must stay this far below the CPU's own critical temperature
+MAX_SAMPLE_S = 5
 
 EXIT_OK, EXIT_STOPPED, EXIT_PREFLIGHT, EXIT_USAGE = 0, 1, 2, 3
 
@@ -49,6 +52,7 @@ class Sample:
     gpu_c: float | None
     fans: dict[str, int | None]
     ac: bool | None
+    cpu_crit_c: float | None = None  # the CPU's own critical temperature (TjMax), when exposed
 
 
 class SensorReader(Protocol):
@@ -69,6 +73,7 @@ def read_sample(battery_selector: str) -> Sample:
         gpu_c=max((g.value for g in gpus), default=None),
         fans=fans,
         ac=sensors.ac_online(),
+        cpu_crit_c=sensors.cpu_critical_temp(temps),
     )
 
 
@@ -98,8 +103,10 @@ class Options:
             errors.append("CPU cut-off must be 50..105 C")
         if not 30 <= self.battery_cutoff_c <= 60:
             errors.append("battery cut-off must be 30..60 C")
-        if not 1 <= self.sample_s <= 60:
-            errors.append("sample interval must be 1..60 s")
+        # A CPU with Turbo can climb ~20 C within seconds; a longer interval
+        # would let it pass the cut-off by that much before the next check.
+        if not 1 <= self.sample_s <= MAX_SAMPLE_S:
+            errors.append(f"sample interval must be 1..{MAX_SAMPLE_S} s")
         return errors
 
 
@@ -174,6 +181,13 @@ class Result:
 
 def preflight(opts: Options, sample: Sample, has_battery: bool) -> list[str]:
     problems = []
+    if sample.cpu_crit_c is not None and opts.cpu_cutoff_c > sample.cpu_crit_c - CRIT_MARGIN_C:
+        # Above that point the CPU throttles itself and the DSI cut-off
+        # would never trigger: the test would sit at the hardware limit.
+        problems.append(
+            f"CPU cut-off {opts.cpu_cutoff_c:.0f} C is not at least {CRIT_MARGIN_C:.0f} C below the CPU's "
+            f"critical temperature ({sample.cpu_crit_c:.0f} C); lower the cut-off"
+        )
     if sample.cpu_c is None:
         problems.append("no valid CPU temperature sensor")
     elif sample.cpu_c >= opts.cpu_cutoff_c - PREFLIGHT_CPU_MARGIN_C:
@@ -387,7 +401,7 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         opts = options_from(args, parse_config(args.config))
-    except ValueError as exc:
+    except (ValueError, OverflowError) as exc:
         log(f"dsi-thermal-test: {exc}")
         return EXIT_USAGE
     errors = opts.validate()
@@ -406,6 +420,8 @@ def main(argv: list[str] | None = None) -> int:
     if not args.check and shutil.which("stress-ng") is None:
         problems.append("stress-ng is not installed (apt-get install stress-ng)")
     print(f"CPU temperature: {first.cpu_c} C ({first.cpu_source})")
+    if first.cpu_crit_c is not None:
+        print(f"CPU critical temperature: {first.cpu_crit_c:.0f} C")
     print(f"battery temperature: {first.battery_c} C ({first.battery_label})" if has_battery else "battery: none")
     print(f"AC online: {first.ac}")
     print(

@@ -264,3 +264,40 @@ def test_parse_duration(text, secs):
 def test_option_validation():
     errs = Options(duration_s=5, workers=0, load_pct=0, cpu_cutoff_c=200, battery_cutoff_c=10, sample_s=0).validate()
     assert len(errs) == 6
+
+
+@pytest.mark.parametrize(("secs", "ok"), [(1, True), (5, True), (6, False), (60, False)])
+def test_sample_interval_is_short_enough_for_the_cutoff(secs, ok):
+    errs = Options(duration_s=60, workers=1, sample_s=secs).validate()
+    assert (errs == []) is ok
+
+
+def _crit_sample(crit):
+    s = S()
+    s.cpu_crit_c = crit
+    return s
+
+
+@pytest.mark.parametrize(
+    ("cutoff", "crit", "refused"),
+    [(90, 100.0, False), (95, 100.0, False), (96, 100.0, True), (100, 100.0, True), (105, None, False)],
+)
+def test_cutoff_must_stay_below_the_cpu_critical_temperature(cutoff, crit, refused):
+    started = {"n": 0}
+
+    def start():
+        started["n"] += 1
+        return FakeWorkload(exit_after=30)
+
+    opts = Options(duration_s=60, workers=1, cpu_cutoff_c=cutoff)
+    res = ts.run_test(opts, lambda: _crit_sample(crit), start, has_battery=True, sleep=lambda s: None)
+    if refused:
+        assert res.outcome == "preflight_refused"
+        assert "critical temperature" in res.reason
+        assert started["n"] == 0
+    else:
+        assert res.outcome != "preflight_refused"
+
+
+def test_unparseable_duration_is_a_usage_error(capsys):
+    assert ts.main(["--config", "/nonexistent", "--duration", "infh", "--check"]) == ts.EXIT_USAGE

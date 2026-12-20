@@ -134,6 +134,7 @@ def macbookpro11_5() -> tuple[dict, dict]:
     f[f"{hw}/hwmon1/name"] = "coretemp"
     f[f"{hw}/hwmon1/temp1_label"] = "Package id 0"
     f[f"{hw}/hwmon1/temp1_input"] = "48000"
+    f[f"{hw}/hwmon1/temp1_crit"] = "100000"  # TjMax of the i7-4870HQ
     for i in range(4):
         f[f"{hw}/hwmon1/temp{i + 2}_label"] = f"Core {i}"
         f[f"{hw}/hwmon1/temp{i + 2}_input"] = str(45000 + i * 1000)
@@ -193,6 +194,7 @@ def hp_8440p() -> tuple[dict, dict]:
     f[f"{hw}/hwmon1/name"] = "coretemp"
     f[f"{hw}/hwmon1/temp2_label"] = "Core 0"
     f[f"{hw}/hwmon1/temp2_input"] = "52000"
+    f[f"{hw}/hwmon1/temp2_crit"] = "105000"  # Arrandale TjMax
     f[f"{hw}/hwmon1/temp3_label"] = "Core 2"
     f[f"{hw}/hwmon1/temp3_input"] = "54000"
     _ac(f, "AC", 1)
