@@ -5,9 +5,10 @@ development agent for the repository owner._
 
 **Verdict: release candidate for hardware validation. Not production-ready.**
 The static, unit, ISO and container tiers pass, locally and on GitHub
-Actions. A real Debian 13 installation with first-boot provisioning passed
-in QEMU (BIOS); its one failed check was a defect of the test harness, since
-fixed. Nothing has run on a physical laptop. The decision to rely on DSI for
+Actions. A real unattended Debian 13 installation with first-boot provisioning
+passed in QEMU with UEFI firmware (35 of 35 checks) and with BIOS firmware
+(34 of 35; the failed check was a defect of the test harness, since
+fixed). Nothing has run on a physical laptop. The decision to rely on DSI for
 a machine should follow the checklist in
 [HARDWARE_VALIDATION_REQUIRED.md](HARDWARE_VALIDATION_REQUIRED.md) on that
 machine, not this report.
@@ -21,7 +22,7 @@ QEMU, emulated CPU, disposable disk), **physical** (not executed).
 
 | Area | What it does | Highest tier passed |
 |---|---|---|
-| Fresh installation (pathway A) | `installer/build-iso.sh` remasters a verified Debian 13 netinst image with a generated preseed: hostname, admin user, SSH public keys, optional password hash, mirror, partitioning plan, minimal package set, first-boot provisioning. Interactive partitioning by default. | vm-debian (BIOS) |
+| Fresh installation (pathway A) | `installer/build-iso.sh` remasters a verified Debian 13 netinst image with a generated preseed: hostname, admin user, SSH public keys, optional password hash, mirror, partitioning plan, minimal package set, first-boot provisioning. Interactive partitioning by default. | vm-debian (BIOS and UEFI; VM-test mode) |
 | Existing installation (pathway B) | `dsi plan / apply / verify / status / runs / rollback / remove / confirm / configure / detect`; config file or interactive wizard; single modules; dry run; journal and backups per run; idempotent re-runs. | container; vm-debian for apply, verify, revert |
 | Hardware detection | DMI, firmware type, CPU and frequency driver, Turbo interface, RAPL domains, hwmon, Apple SMC fans, batteries and thresholds, AC, GPUs, kernel lockdown; profile chosen by DMI with a generic fallback. | unit, container (simulated machines) |
 | Remote administration | SSH key install, password login off only once a key exists, sshd checked with `sshd -t`; nftables in its own table that always admits SSH; automatic revert of SSH/firewall changes made over SSH unless `dsi confirm`; Tailscale installed only on request and never joined. | vm-debian |
@@ -30,9 +31,9 @@ QEMU, emulated CPU, disposable disk), **physical** (not executed).
 | Cooling | mbpfan on Apple hardware with the profile's fan values, validated against the fans' range. | unit, container |
 | Battery | Kernel charge thresholds; Apple SMC charge limit via the vendored, pinned helper, opt-in and off by default. | container (thresholds, simulated sysfs); unit (SMC path, simulated device) |
 | GPU | Optional dGPU power-down on the MacBook, off by default, refused while the dGPU is in use. | unit |
-| Monitoring | Snapshots (temperatures, fans, battery, memory, disks, SMART), RAPL logger with 1-minute records and daily/weekly/monthly summaries, smartd. | vm-debian (installed and verified); sensor and RAPL data paths: unit, container |
+| Monitoring | Snapshots (temperatures, fans, battery, memory, disks, SMART), RAPL logger with 1-minute records and daily/weekly/monthly summaries, smartd. | vm-debian (installed and verified; the QEMU guest has no RAPL or hwmon sensors, so the data paths are unit and container only) |
 | Thermal test | Operator-run stress-ng test with CPU and battery cut-offs, sensor and AC checks. Never started by provisioning. | unit (a real stress-ng worker against simulated sensors) |
-| Updates | unattended-upgrades limited to Debian-Security; no release upgrades, no new kernels. | vm-debian (installed and verified; the origins fix of bug 32 came after the run-6 medium, so it is checked by unit tests with the real `apt-config` parser) |
+| Updates | unattended-upgrades limited to Debian-Security; no release upgrades, no new kernels. | vm-debian (UEFI run: installed, `dsi verify` checks that only Debian-Security origins remain); unit (real `apt-config` parser) |
 | Containers | Docker Engine and Compose from Debian (or Docker CE, opt-in); no workloads. Off by default. | container (off by default only; installing Docker was not executed, KI-005) |
 
 ## 2. What was tested (executed)
@@ -53,11 +54,9 @@ All counts are from runs on 2026-12-20; `TEST_RESULTS.md` has the detail.
   `apt-get upgrade` never ran.
 - **GitHub Actions** — static, unit, pytest, ISO and container jobs pass on
   the pushed commits (one historical failure, fixed; see TEST_RESULTS).
-- **vm-debian (QEMU, BIOS)** — run 5 passed the unattended installation,
-  SSH key login, guard checks, sshd and firewall hardening, the automatic
-  revert and persistence across a reboot; it found the first-boot deadlock
-  (bug 29). Run 6 re-tests first boot with the fix: see section 2a.
-- **vm-debian (UEFI)** — see section 2a.
+- **vm-debian (QEMU)** — BIOS run 6: 34 of 35 checks (the failure was a
+  harness defect); UEFI run 7: 35 of 35. Earlier BIOS runs found bugs 14–16,
+  23, 24 and the first-boot deadlock (29). Details in section 2a.
 
 ### 2a. QEMU results after the first-boot fix
 
@@ -75,8 +74,16 @@ was a harness defect (it matched sudo's log of its own command; bug 41):
 the guest had no stress-ng process and an empty thermal directory, and the
 corrected check passed on the live guest.
 
-**UEFI, run 7:** in progress at the time of writing (medium from a569fb3,
-all fixes through bug 41).
+**UEFI, run 7** (medium from commit a569fb3, all fixes through bug 41):
+**35 of 35 checks passed.** Installation 39 min, booted with UEFI
+firmware, first-boot provisioning in about 5 minutes, and every check of
+run 6 again, including the corrected stress-test check and `dsi verify`
+with the Debian-Security-only origins check of bug 32.
+
+What the QEMU runs do not show: interactive installation media (the VM
+runs use the unattended VM-test mode), Secure Boot, real laptop hardware
+(the guest has no battery, fans, RAPL or hwmon sensors), Wi-Fi, and the
+MacBook, HP and Acer profiles (the VM uses `generic-x86_64`).
 
 ## 3. What was only simulated
 

@@ -746,3 +746,19 @@ UEFI run 7 started 20:55 from a569fb3 (all fixes through bug 41) with
 `--install-timeout 85 --boot-timeout 40`. The harness is not edited until
 it finishes.
 
+## 2026-12-20 23:50 — UEFI run 7: 35/35
+
+Medium from a569fb3 (BUILD-INFO: no uncommitted changes, input ISO
+SHA-256 verified). Install 20:55–21:34 (39 min); SSH 21:35; first-boot
+provisioning succeeded 21:40:35 (run id `...Z-0000659`, the padded form of
+bug 34); all 35 checks pass, including the corrected stress-test check
+(bug 41) and `dsi verify` with the origins check of bug 32; harness exit
+0. Checked in the guest while it ran: `/sys/class/powercap` empty, no
+hwmon devices, thermal has cooling devices only, so the monitoring data
+paths stay unit/container-tested. Logs archived in the sandbox; work
+directory deleted after confirming the archive holds neither the test key
+nor the generated sudo password.
+
+TEST_RESULTS, RC_REPORT (sections 1, 2, 2a), PROJECT_STATUS, HANDOFF and
+README updated.
+

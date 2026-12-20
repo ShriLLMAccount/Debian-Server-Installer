@@ -8,7 +8,7 @@ dry runs. Every change is journalled and can be rolled back.
 > **Status: 0.9.0-rc1, release-candidate development. Not production-ready.**
 > The automated test tiers pass (static, unit, Debian 13 container, ISO
 > remastering), and a real unattended Debian 13 installation with first-boot
-> provisioning passes in QEMU (BIOS; UEFI: see
+> provisioning passes in QEMU with UEFI and BIOS firmware (see
 > [`docs/TEST_RESULTS.md`](docs/TEST_RESULTS.md)). Summary:
 > [`docs/RC_REPORT.md`](docs/RC_REPORT.md). Nothing has been validated
 > on physical hardware yet: work through

@@ -87,7 +87,7 @@ failed (b747f1e: a race in a new relay test, fixed in c3138d4); two were
 cancelled because a newer commit superseded them. Later commits: see the
 Actions tab.
 
-### vm-debian (QEMU, TCG emulation) — BIOS PASS, UEFI running
+### vm-debian (QEMU, TCG emulation) — PASS (BIOS run 6, UEFI run 7)
 
 Medium: official `debian-13.8.0-amd64-netinst.iso` rebuilt with jigdo from
 `deb.debian.org`; SHA-256 matches `SHA256SUMS`, whose signature verified with
@@ -104,7 +104,7 @@ Package downloads go through `tests/virtual-machine/mirror-relay.py`
 | 4 | BIOS | Guard, partitioning, base system passed. **Bug 23**: relay refused percent-encoded package names, software selection failed. **Bug 24**: harness missed the waiting dialog. |
 | 5 | BIOS | **Install passed** (37 min), SSH, guard at both stages, key login, BIOS firmware, Debian 13, root on the disposable disk, sudo, sshd hardening, firewall loaded (policy drop), Tailscale not joined, revert after timeout, SSH after revert and after reboot, firewall at boot, lid policy persisted. **Bug 29**: first-boot provisioning deadlocked in the power module, so verify/re-apply/confirm checks failed on the held lock. |
 | 6 | BIOS | **34 of 35 checks pass**, medium from the 8a4a3cd tree (bug 29 fix). Install 40 min; **first-boot provisioning succeeded** (about 5 min, all modules incl. power); systemd running; `dsi verify`; sshd password and root login off, key-only; firewall loaded, policy drop; Tailscale not joined; logs written; re-apply over SSH changes nothing; remote firewall change arms the revert via systemd-run, reverted after the timeout, SSH kept; `dsi confirm` keeps a change; reboot: SSH back, firewall at boot, first boot not repeated, `dsi verify`, lid policy, systemd running. The one failure, "no stress test running or logged", was the check matching sudo's log of its own command (**bug 41**, harness): no stress-ng process, empty thermal directory; the fixed check passed 3/3 on the live guest and caught a positive control. |
-| 7 | UEFI | Running (medium from a569fb3, all fixes through bug 41). |
+| 7 | UEFI | **35 of 35 checks pass.** Medium from a569fb3 (all fixes through bug 41, no uncommitted changes; input ISO SHA-256 verified). Install 39 min; booted with UEFI firmware; first-boot provisioning succeeded in about 5 min; every check listed for run 6 passes, including the corrected stress-test check and `dsi verify` with the Debian-Security-only origins check (bug 32). The guest exposes no RAPL (`/sys/class/powercap` empty) and no hwmon devices, so monitoring's sensor and RAPL paths are not exercised in QEMU. |
 
 ### Physical — NOT EXECUTED
 
