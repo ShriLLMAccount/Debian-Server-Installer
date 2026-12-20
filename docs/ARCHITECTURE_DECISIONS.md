@@ -1,0 +1,252 @@
+# Architecture Decision Records
+
+Each record states the context, the decision, and its consequences. Records
+are append-only; a superseded decision is marked as such rather than deleted.
+
+---
+
+## ADR-001 — Two independent pathways sharing one provisioning engine
+
+**Context.** The project must support (A) a fresh Debian 13 installation and
+(B) provisioning an already-installed Debian 13 system.
+
+**Decision.** Pathway A (installer) only gets a minimal, bootable Debian onto
+disk, then copies this repository and the operator's configuration into the
+target and enables a one-shot `dsi-firstboot.service`. At first boot that
+service runs the *same* provisioning engine used by pathway B
+(`bin/dsi apply`). There is no separate provisioning logic inside the Debian
+installer environment.
+
+**Consequences.**
+- One code path to test and audit for provisioning.
+- Provisioning runs under real systemd with networking up, which the
+  `d-i` `late_command` chroot cannot offer.
+- A failed provisioning step never makes the base install unbootable.
+
+---
+
+## ADR-002 — Bash for provisioning, Python (stdlib only) for data-heavy tools
+
+**Context.** The brief prefers Bash for straightforward OS provisioning and
+Python where structured data and robust testing benefit.
+
+**Decision.**
+- Bash 5 (Debian 13 ships 5.2) for `bin/dsi`, `lib/`, `modules/`, installer
+  scripts. Requires only `bash`, coreutils, `util-linux`, `findutils`, `gawk`
+  or `mawk`, which are present on Debian minimal.
+- Python 3 standard library only (Debian 13: 3.13; code kept compatible with
+  3.9+) for the RAPL power logger, power summaries, the thermal stress harness
+  and the monitoring snapshot. No pip packages at runtime.
+- `python3` is installed by the `monitoring`/`diagnostics` modules, not
+  required by the core.
+
+**Consequences.** The core works on a freshly installed minimal system before
+any package installation. Python tools are unit-testable with fixtures.
+
+---
+
+## ADR-003 — Single code path for dry-run
+
+**Decision.** Every mutating operation (file writes, package installs,
+`systemctl`, `modprobe`, sysfs writes) goes through a helper in `lib/` that
+honours `DSI_DRY_RUN=1` by printing `[dry-run] would …` and returning success.
+Modules call the same `module_apply` in both modes. Read-only inspection
+happens for real in dry-run so the plan reflects the actual machine.
+
+**Consequences.** Dry-run output is a faithful plan; there is no second,
+drifting "plan" implementation. Modules must never mutate state directly.
+
+---
+
+## ADR-004 — Target-root prefix and sysfs-root prefix for testability
+
+**Decision.** All file paths written by the engine are prefixed with
+`DSI_ROOT` (default empty = `/`). All hardware reads use `DSI_SYSFS_ROOT`
+(default empty) prefixed to `/sys`, `/proc`, and `/dev`-independent paths.
+External commands are invoked through wrappers (`dsi_cmd`) so tests can put
+stub executables first on `PATH`.
+
+**Consequences.** Unit and container tests run modules against a scratch root
+and fixture sysfs trees (MacBookPro11,5, EliteBook 8440p, Aspire V7,
+generic, VM) without root privileges or real hardware.
+
+---
+
+## ADR-005 — Configuration: schema-validated `KEY=VALUE`, never sourced
+
+**Context.** Configuration must be validated (hostnames, usernames, disk
+paths, ports) and must never be an injection vector.
+
+**Decision.**
+- Format: one `KEY=VALUE` per line, `#` comments, optional matching single or
+  double quotes. Files are **parsed, never `source`d or `eval`ed**.
+- `configuration/schema.conf` is the single source of truth listing every key,
+  its type, default and description. Unknown keys are errors (typo safety).
+- Layering (later wins): schema defaults → profile `profile.conf` →
+  `/etc/dsi/dsi.conf` (or `--config`) → `--set KEY=VALUE` on the command line.
+- Types are validated in Bash (`lib/validate.sh`); Python tests cross-check
+  that docs and example configs agree with the schema.
+
+**Consequences.** No arbitrary code execution through config. Profiles are
+plain config overlays plus a hardware match rule.
+
+---
+
+## ADR-006 — Backups, originals store and rollback
+
+**Decision.** Two layers of protection for every file the engine touches:
+
+1. **Originals store** — the first time DSI ever modifies or creates a path,
+   the pristine file (or an "absent" marker) is saved under
+   `/var/lib/dsi/originals/`. Never overwritten. Used by `dsi remove MODULE`
+   to restore pre-DSI state.
+2. **Per-run backups** — before the first change to a path within a run, its
+   current content is saved under `/var/lib/dsi/runs/<run-id>/backup/` and a
+   journal line is appended to `/var/lib/dsi/runs/<run-id>/journal.tsv`. Used
+   by `dsi rollback --run ID` / `--last`.
+
+Writes are atomic (temp file in the same directory + `rename`). Service state
+changes (enable/disable/mask) are journalled and reverted on rollback.
+Installed **packages are not removed** on rollback (removing e.g.
+`openssh-server` on a remote host is more dangerous than leaving it); the
+rollback prints the list instead.
+
+**Consequences.** Interrupted runs leave either the old or the new version of
+each file, never a partial one. The journal shows which run was incomplete.
+
+---
+
+## ADR-007 — One owner per hardware tunable
+
+**Context.** TLP, custom systemd services, `mbpfan`, PowerTOP auto-tune and
+the battery tools can fight over the same sysfs knobs.
+
+**Decision.** Ownership table enforced by the `power`, `cooling`, `battery`
+and `gpu` modules:
+
+| Tunable | Owner when `POWER_TLP_ENABLE=true` | Owner when TLP disabled |
+|---|---|---|
+| Turbo/boost | TLP (`CPU_BOOST_ON_AC/BAT`) | `dsi-cpu-power.service` |
+| CPU governor / EPP | TLP | `dsi-cpu-power.service` (only if configured) |
+| PCIe ASPM / runtime PM, USB autosuspend, Wi-Fi power save | TLP | kernel defaults (untouched) |
+| sysfs battery thresholds | TLP (`START/STOP_CHARGE_THRESH_BAT*`) | `dsi-battery-threshold.service` |
+| Apple SMC `BCLM`/`BFCL` | `dsi-apple-smc-charge-limit.service` (TLP has no SMC support) | same |
+| Fans (Apple) | `mbpfan` | `mbpfan` |
+| Discrete GPU power | `dsi-dgpu.service` (TLP `RUNTIME_PM_DRIVER_DENYLIST` keeps `radeon`/`amdgpu`/`nouveau`) | same |
+
+PowerTOP is **diagnostics only**; `--auto-tune` is never run.
+`power-profiles-daemon` and `laptop-mode-tools` are detected and reported as
+conflicts.
+
+---
+
+## ADR-008 — Safety gates for destructive or hardware-level operations
+
+**Decision.**
+- **Disks:** the generated preseed never pre-confirms partitioning unless the
+  ISO was built with `--mode vm-test-destructive` *and*
+  `--i-understand-this-erases-disks`. That mode additionally embeds an
+  installer guard that aborts unless the system is a QEMU/KVM guest and the
+  target disk is a virtio disk. The build scripts only produce files; they
+  never write to block devices.
+- **Apple SMC writes:** require `BATTERY_APPLE_SMC_ENABLE=true` (false in every
+  profile, including the MacBook profile), an allow-listed DMI model, no
+  kernel lockdown, a checksum-verified vendored helper, and a successful
+  non-forced `modprobe -r applesmc`. Original values are saved before the first
+  write. Writes happen only when the current value differs.
+- **dGPU power-down:** `GPU_DGPU_POWER=off` is opt-in, refuses to act while the
+  discrete GPU is the active output or an external display is connected, and is
+  reversible with `dsi rollback`/`dsi remove gpu`.
+- **Thermal stress:** never run by provisioning; CLI only, with pre-flight
+  checks and hard cutoffs.
+- **Remote lock-out:** SSH password authentication is only disabled when a valid
+  public key is installed for the admin user; `sshd -t` must pass before reload;
+  firewall changes made over SSH are applied with an automatic revert timer
+  (`dsi confirm` cancels it).
+
+---
+
+## ADR-009 — Apple charge limit: vendor upstream helper, wrap with coordination
+
+**Context.** `jtbrough/macbook-charge-limit` (MIT, commit `9bb39ab`) writes
+SMC keys through direct port I/O (`ioperm` on 0x300–0x31f). It performs no
+locking and does not unload `applesmc`; the operator's earlier manual
+procedure did unload it. See
+`docs/research/apple-smc-charge-limit-review.md`.
+
+**Decision.** Vendor the reviewed source unmodified under
+`third_party/macbook-charge-limit/` with its licence, pinned commit, and SHA-256.
+The `battery` module verifies the checksum, compiles it on the target, and
+calls it only through `dsi-apple-smc-charge-limit` (our wrapper), which:
+reads the current value non-invasively through the `applesmc` sysfs
+`key_at_index_*` interface where available; returns early if already correct;
+otherwise takes a lock, stops `mbpfan` (which restores automatic fan control),
+forces fans back to automatic mode if still manual, unloads `applesmc` without
+`-f`, writes, verifies, and always reloads `applesmc` and restarts `mbpfan`
+from an `EXIT` trap. The boot unit is ordered `Before=mbpfan.service`.
+
+**Consequences.** Needs a C compiler on the target when enabled (documented).
+Upstream has a pending kernel patch adding `charge_control_end_threshold` to
+`applesmc`; when that lands, the module's generic sysfs path takes precedence
+automatically.
+
+---
+
+## ADR-010 — Firewall: dedicated nftables table, not `/etc/nftables.conf`
+
+**Decision.** The firewall module installs `/etc/dsi/firewall.nft` defining
+`table inet dsi_filter` with an `input` chain only (policy drop; established,
+loopback, ICMP/ICMPv6, SSH from configured sources, optional Tailscale
+interface/UDP port). It is loaded by `dsi-firewall.service`. The operator's
+`/etc/nftables.conf` is left untouched, and the `forward` path is not
+filtered so Docker networking keeps working.
+
+**Consequences.** Removing the module is `nft delete table inet dsi_filter`
+plus disabling the unit. Docker-published ports bypass the input chain
+(documented in `docs/SECURITY_MODEL.md`).
+
+---
+
+## ADR-011 — Installer media: separate DSI initrd, original boot preserved
+
+**Decision.** `installer/build-iso.sh` remasters an official
+`debian-13.*-amd64-netinst.iso` with `xorriso … -boot_image any replay`,
+which preserves the original El Torito BIOS (isolinux) and UEFI (efi.img)
+boot records. The preseed is injected into a **copy** of the installer
+initrd (`/install.amd/initrd-dsi.gz`) used only by a new "DSI automated
+install" menu entry in both `isolinux` and GRUB; the stock entries remain
+untouched. `md5sum.txt` is updated for changed files.
+
+**Consequences.** The stock interactive installer is still available on the
+same media as a fallback. Questions are pre-answered from the very start
+(locale, keyboard), because d-i reads `/preseed.cfg` from the initrd before
+anything else.
+
+---
+
+## ADR-012 — Module set deviates slightly from the suggested tree
+
+**Decision.** The suggested `modules/security/` is split into `ssh`,
+`firewall` and `updates`, and `headless`, `gpu`, `base`, `tailscale` are
+separate modules. Each module has one responsibility so it can be applied,
+verified and removed individually.
+
+---
+
+## ADR-013 — Network configuration default is "keep"
+
+**Decision.** `NETWORK_MANAGE=false` by default: the networking module only
+installs Wi-Fi tooling and firmware and reports the current configuration.
+Rewriting `/etc/network/interfaces` on a remote machine is opt-in, validated,
+and Wi-Fi passphrases are only ever entered interactively (`dsi wifi-add`) and
+stored as a hashed PSK in a root-only file, never in DSI configuration.
+
+---
+
+## ADR-014 — Testing tiers are labelled explicitly
+
+Every test result in `docs/TEST_RESULTS.md` is labelled as one of:
+`static`, `unit-mocked` (fixtures/stubs), `container` (Debian 13 userland in
+Docker, packages and systemd stubbed), `vm-proxy` (real systemd VM of a
+Debian-family distribution other than Debian 13), `vm-debian` (real Debian 13
+install in QEMU), or `physical` (real hardware — none performed by the agent).

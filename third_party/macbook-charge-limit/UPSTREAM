@@ -1,0 +1,8 @@
+# Vendored third-party source. Do not modify the files listed below; update
+# by re-reviewing upstream and changing the pins here and in the review doc.
+NAME=macbook-charge-limit
+URL=https://github.com/jtbrough/macbook-charge-limit
+COMMIT=9bb39ab4ee03f59688cd36e3695b0a0ea8c25e2e
+COMMIT_DATE=2026-09-18
+LICENSE=MIT
+REVIEW=docs/research/apple-smc-charge-limit-review.md
