@@ -120,3 +120,9 @@ Bugs found by the test tiers before the first release candidate:
     the original run. Rollback is now recorded per module
     (`partially-rolled-back`), a module is never reverted twice, and
     `rollback --last` skips rollback runs (audit; was KI-008).
+28. **Safety:** withdrawing the Apple SMC opt-in
+    (`BATTERY_APPLE_SMC_ENABLE=false`) or setting `BATTERY_METHOD=none` only
+    skipped the battery module, so the boot service kept writing `BCLM`/
+    `BFCL` at every boot while the module reported the method as disabled.
+    The next `dsi apply battery` now removes the service (without an SMC
+    write) and `dsi verify` reports a leftover service as drift (audit).

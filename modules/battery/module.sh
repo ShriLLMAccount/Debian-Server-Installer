@@ -49,6 +49,12 @@ battery_method() {
     printf '%s' "$m"
 }
 
+# A boot service from an earlier opt-in is still installed. Turning a method
+# off must stop it, not merely skip the module and leave it running.
+battery_leftover_units() {
+    [[ -e $(dsi_path "$SMC_UNIT") || -e $(dsi_path "$SMC_CONF") || -e $(dsi_path "$BAT_UNIT") ]]
+}
+
 module_supported() {
     if [[ -z $(hw_batteries) ]]; then
         log_skip "battery: no system battery detected"
@@ -56,6 +62,7 @@ module_supported() {
     fi
     case $(battery_method) in
         none)
+            battery_leftover_units && return 0 # module_apply turns them off
             log_skip "battery: this machine exposes no supported charge-limit interface (kernel charge_control_end_threshold absent); skipping"
             return 1
             ;;
@@ -71,6 +78,7 @@ module_supported() {
                 return 1
             fi
             if ! cfg_true BATTERY_APPLE_SMC_ENABLE; then
+                battery_leftover_units && return 0 # module_apply turns them off
                 log_skip "battery: Apple SMC charge limit available but disabled. Direct SMC writes are opt-in:" \
                     "set BATTERY_APPLE_SMC_ENABLE=true after reading docs/BATTERY.md"
                 return 1
@@ -283,10 +291,31 @@ battery_smc_disable() {
 
 # ------------------------------------------------------------ interface ----
 
+# Stop the boot services of a method that was turned off. No SMC write: the
+# operator has just withdrawn consent to them.
+battery_turn_off() {
+    local had_smc=0
+    [[ -e $(dsi_path "$SMC_UNIT") || -e $(dsi_path "$SMC_CONF") ]] && had_smc=1
+    battery_smc_disable
+    battery_sysfs_disable
+    log_info "battery: charge-limit boot services turned off ($1)"
+    if ((had_smc)); then
+        log_warn "the Apple SMC keeps its current charge limit until it is changed: 'sudo dsi remove battery'" \
+            "restores the recorded original (one SMC write), or reset the SMC (docs/BATTERY.md)"
+    fi
+}
+
 module_apply() {
     case $(battery_method) in
         sysfs) battery_apply_sysfs ;;
-        apple-smc) battery_apply_smc ;;
+        apple-smc)
+            if cfg_true BATTERY_APPLE_SMC_ENABLE; then
+                battery_apply_smc
+            else
+                battery_turn_off "BATTERY_APPLE_SMC_ENABLE=false"
+            fi
+            ;;
+        none) battery_turn_off "BATTERY_METHOD=none" ;;
     esac
 }
 
@@ -304,6 +333,15 @@ module_verify() {
             done
             ;;
         apple-smc)
+            if ! cfg_true BATTERY_APPLE_SMC_ENABLE; then
+                if [[ -e $(dsi_path "$SMC_UNIT") ]]; then
+                    log_error "Apple SMC charge limit service is installed although BATTERY_APPLE_SMC_ENABLE=false (run: dsi apply battery)"
+                    bad=1
+                else
+                    log_ok "Apple SMC charge limit service off (BATTERY_APPLE_SMC_ENABLE=false)"
+                fi
+                return "$bad"
+            fi
             if systemd_running; then
                 if svc_is_active dsi-apple-smc-charge-limit.service; then
                     log_ok "dsi-apple-smc-charge-limit.service active"

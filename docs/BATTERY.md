@@ -139,17 +139,27 @@ sudo /usr/local/lib/dsi/dsi-apple-smc-charge-limit status
 2. Connect AC and log `cat /sys/class/power_supply/BAT0/capacity` and
    `status` every minute (`dsi-sysmon snapshot` records both).
 3. Expected: charging stops at about 60 % and `status` changes to
-   `Not charging` (or `Full`). If it charges past 65 %, disable the SMC
-   method and report the result in
+   `Not charging` (or `Full`). If it charges past 65 %, turn the SMC
+   method off (below) and report the result in
    [HARDWARE_VALIDATION_REQUIRED.md](HARDWARE_VALIDATION_REQUIRED.md).
 
 ### Undoing it
 
+- Set `BATTERY_APPLE_SMC_ENABLE=false` (or `BATTERY_METHOD=none`) and run
+  `sudo dsi apply battery`: the boot service and its configuration are
+  removed, so DSI writes to the SMC no more. This performs **no** SMC
+  write, so the limit already in the SMC stays; the helper and the recorded
+  originals are kept for the next step. `dsi verify battery` reports the
+  service as drift while the opt-in is off but the service is still
+  installed.
+- `BATTERY_ENABLE=false` only skips the module (as for every module); it
+  does not stop a service that is already installed.
 - `sudo dsi remove battery` restores the recorded original values through
   the wrapper, then removes the service and configuration.
 - If `BCLM` and `BFCL` were different originally, the helper can set only
-  one value for both, so it restores 100 % and says so. An SMC reset
-  restores factory values.
+  one value for both, so it restores both to the original `BCLM` and says
+  so (100 % if no original was recorded or it is outside 20–100). An SMC
+  reset restores factory values.
 - `dsi rollback` removes the files of a run but **does not write to the
   SMC**: the limit stays until it is changed or the SMC is reset. The
   module prints a reminder.

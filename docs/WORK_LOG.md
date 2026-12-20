@@ -410,7 +410,7 @@ injecting a 0.3 s delay before the rename (old assertions fail, new pass).
 
 **BIOS run 5** started 07:52 with all fixes.
 
-### 2026-12-20 08:00 — audit: what goes onto the medium
+## 2026-12-20 08:00 — audit: what goes onto the medium
 
 **Bug 25 (security):** `build-iso.sh` copied the whole checkout (minus
 `.git`/`tests`) into `/dsi/repo`, so any untracked file in the working
@@ -436,7 +436,7 @@ checks on the existing refusal tests so each fails for its intended
 reason. The tracked-only and symlink tests were run against the previous
 copy logic and fail there. ISO suite 40/40, lint and fast tier pass.
 
-### 2026-12-20 08:25 — audit: partial rollback (was KI-008)
+## 2026-12-20 08:25 — audit: partial rollback (was KI-008)
 
 KI-008 was filed as cosmetic. Following its consequences showed it was not:
 the automatic revert is always filtered (`--module ssh,firewall`), so after
@@ -460,3 +460,32 @@ Tests: state.bats (partial, no double revert, cut-off line, `--last`
 selection) and two runner.bats scenarios; all three fail on the previous
 code. Container scenario now waits for the marker and checks the
 per-module record: container tier 11/11, state+runner 39/39.
+
+## 2026-12-20 08:40 — audit: battery / Apple SMC gating
+
+Reviewed `modules/battery/module.sh` and the SMC wrapper against the
+requirement that SMC writes are separately gated and off by default.
+
+**Bug 28 (safety):** after an opt-in, setting `BATTERY_APPLE_SMC_ENABLE=
+false` and re-applying made `module_supported` skip the module ("available
+but disabled"), leaving `dsi-apple-smc-charge-limit.service` enabled: it
+would keep writing BCLM/BFCL at every boot. Reproduced under `--root` with
+the MacBookPro11,5 fixture (wants-link still present after the "disabled"
+run). Now a withdrawn opt-in or `BATTERY_METHOD=none` with leftover units
+makes the module run once to remove the services and configuration, with
+no SMC write; the helper and recorded originals stay so that `dsi remove
+battery` can still restore the original. `module_verify` reports such a
+leftover service as drift. The wrapper's `restore` was checked to work
+without the (now removed) config file on the validated model.
+
+Docs: BATTERY.md said a differing BCLM/BFCL original is restored as 100 %;
+the wrapper restores the original BCLM (100 % only when none is recorded or
+it is out of range). Corrected, and the opt-out procedure documented.
+
+No finding: model allow-list and lockdown refusal in both module and
+wrapper; vendored source checksum before building; helper checksum before
+every run; config mode 0600; sysfs threshold ordering (start < end at each
+step) and read-back.
+
+Tests: new `tests/unit/battery.bats` (4 tests through the real `dsi` on the
+fixture); the two opt-out tests fail on the previous module.
