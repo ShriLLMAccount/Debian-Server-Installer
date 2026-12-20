@@ -4,8 +4,8 @@
 These fixtures model the interfaces described in
 docs/research/hardware-interfaces.md. They are simulations: values were
 chosen to be realistic for each machine, but they were NOT captured from the
-physical hardware. Replace them with real captures when available
-(scripts/capture-hardware-fixture.sh).
+physical hardware. Correct them from real `dsi detect --json` output and
+sysfs listings when available (docs/HARDWARE_VALIDATION_REQUIRED.md).
 
 Usage:
     sysfs_fixtures.py MACHINE DEST_DIR

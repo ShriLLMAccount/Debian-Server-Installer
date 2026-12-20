@@ -116,7 +116,7 @@ Keeps a lid-closed laptop running as a server.
   `HEADLESS_IGNORE_POWER_KEY` (default false: the power key still shuts down
   cleanly), `HEADLESS_CONSOLE_BLANK_MINUTES`.
 - Thermal protection is never touched. Keep vents clear when the lid is
-  closed; see `docs/research/hardware-interfaces.md` for external displays.
+  closed. External monitors and the console: `docs/ADMINISTRATION.md`.
 
 ## power
 

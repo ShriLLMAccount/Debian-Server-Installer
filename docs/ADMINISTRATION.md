@@ -82,6 +82,29 @@ Details in `MONITORING.md`.
 `sudo dsi wifi-add` asks for the network name and passphrase and stores a
 hashed PSK; nothing is echoed or logged. See `NETWORKING.md`.
 
+## Console and external monitor
+
+A headless server is administered over SSH, but keep a way to see the
+console for installation, recovery and firmware prompts.
+
+- **Lid closed:** with `HEADLESS_LID_SWITCH=ignore` (the default), closing
+  the lid does nothing, on battery, on AC and when docked. The internal panel
+  may stay lit behind the closed lid; set `HEADLESS_CONSOLE_BLANK_MINUTES`
+  (for example `5`) to blank the text console after inactivity. A key press
+  wakes it.
+- **External monitor:** plug it in at any time. The Linux console usually
+  mirrors onto it; which output the firmware and GRUB use before Linux
+  starts depends on the machine.
+- **MacBookPro11,5:** the HDMI and Thunderbolt/Mini DisplayPort outputs are
+  reported to be wired to the discrete (AMD) GPU only (unverified on this
+  unit). Keep `GPU_DGPU_POWER=keep` (the default) if you need an external
+  monitor. If you powered the dGPU down, run
+  `sudo /usr/local/lib/dsi/dsi-dgpu on` from SSH before you connect one. DSI
+  refuses to power it down while an external display is connected.
+- **Ventilation:** a closed lid changes airflow on some laptops. Check
+  temperatures with `dsi-sysmon show` after the first day of lid-closed use,
+  or run a short `dsi-thermal-test`.
+
 ## Files DSI owns
 
 | Path | Purpose |

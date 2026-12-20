@@ -9,5 +9,5 @@ Quick commands:
 - Fast tests (static + unit): `scripts/run-tests.sh`
 - Container integration tests (needs Docker): `scripts/run-tests.sh --integration`
 - Lint only: `scripts/run-tests.sh --lint`
-- Dry-run the provisioning engine against fixtures:
-  `DSI_SYSFS_ROOT=tests/fixtures/sysfs/macbookpro11-5 bin/dsi detect`
+- Detect hardware against a simulated machine (`--list` shows the machines):
+  `fx=$(mktemp -d) && python3 -I tests/fixtures/sysfs_fixtures.py macbookpro11-5 "$fx" && DSI_SYSFS_ROOT=$fx bin/dsi detect`
