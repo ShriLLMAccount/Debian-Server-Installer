@@ -357,7 +357,8 @@ guest_checks() { # guest_checks FIRMWARE
     check "$fw" "firewall table inet dsi_filter loaded" vsudo "nft list table inet dsi_filter | grep -q 'tcp dport 22'"
     check "$fw" "firewall input policy drop" vsudo "nft list chain inet dsi_filter input | grep -q 'policy drop'"
     check "$fw" "Tailscale not joined (not installed or not up)" vssh '! command -v tailscale >/dev/null || ! tailscale status >/dev/null 2>&1'
-    check "$fw" "no stress test running or logged" vsudo "! pgrep -x stress-ng && ! journalctl -b --no-pager | grep -q 'stress-ng:'"
+    # sudo journals this very command line, which contains the pattern: skip sudo's lines.
+    check "$fw" "no stress test running or logged" vsudo "! pgrep -x stress-ng && [ -z \"\$(ls -A /var/lib/dsi/thermal 2>/dev/null)\" ] && ! journalctl -b --no-pager | grep -v ' sudo\\[' | grep -q 'stress-ng:'"
     check "$fw" "DSI logs written" vsudo "ls /var/log/dsi/ | grep -q '^dsi-.*\\.log$'"
 }
 

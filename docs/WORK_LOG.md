@@ -711,3 +711,20 @@ BIOS run 6 meanwhile: installation finished in 40 min; SSH, guard,
 key login, BIOS, Debian 13, root on vda and sudo pass; waiting for first
 boot.
 
+## 2026-12-20 22:55 — BIOS run 6: first boot passes; harness bug 41
+
+Run 6 (medium from the 8a4a3cd tree, with the bug 29 fix): installation
+40 min; first-boot provisioning **succeeded** in about 5 min (started
+20:41:34, `firstboot.done` 20:46:53; the power module, where run 5
+deadlocked, completed). systemd running, `dsi verify`, sshd/firewall
+checks, re-apply unchanged, remote revert, `dsi confirm`: pass.
+
+One failure, "no stress test running or logged". Looked at the guest:
+no stress-ng process, `/var/lib/dsi/thermal` empty; the only journal line
+with `stress-ng:` was sudo's record of the check's own command line.
+**Bug 41 (harness):** the check now skips sudo's lines and also requires
+the thermal results directory to be empty. On the live guest the old
+command failed 3/3 and the new one passed 3/3; with a `logger` line
+"stress-ng: info: ..." written as a positive control, the new check
+fails as it should.
+

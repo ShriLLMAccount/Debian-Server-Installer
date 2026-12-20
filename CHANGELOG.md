@@ -183,3 +183,7 @@ Bugs found by the test tiers before the first release candidate:
     the network setup of a remote machine. Every ifupdown file DSI does not
     own is now checked, and DSI warns when `interfaces.d` is not sourced
     (audit).
+41. The VM harness's "no stress test running or logged" check grepped the
+    journal for `stress-ng:` and matched sudo's own log entry of the check
+    command, so it failed whenever that entry was flushed in time (found by
+    a real VM install; test harness only).
