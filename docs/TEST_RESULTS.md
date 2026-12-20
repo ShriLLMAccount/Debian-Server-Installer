@@ -28,7 +28,7 @@ bash/sh syntax, ShellCheck (no warnings), ruff, black, Python compile,
 stdlib-only imports, configuration keys used in code vs schema (108 keys),
 example configuration in sync with the schema, secret scan (136 files),
 third-party provenance (vendored SMC helper: commit, licence, checksums),
-bats files parse.
+bats files parse, ShellCheck on bats files (errors only).
 
 ### Unit-mocked — PASS
 

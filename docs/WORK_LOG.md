@@ -677,3 +677,14 @@ both. The real `/etc/wpa_supplicant` of the sandbox was checked absent
 after every run. (A first version of the test hung: its input lacked a
 final newline; the orphaned `script` process was stopped.)
 
+## 2026-12-20 22:25 — lint: ShellCheck on bats files
+
+ShellCheck on the new `wifi_add.bats` (run by hand) reported SC2314: in
+bats, a negated command (`! grep ...`) fails a test only as its last
+line, so two "never stored" assertions in the pushed version (e01e958)
+were not enforced. They now count matches. The lint tier never
+ShellChecked `.bats` files; a new step runs ShellCheck at error severity
+on them (it rejects the e01e958 test file and passes on the tree). All
+other bats files have no error-level finding; their warnings are
+variables read by sourced libraries and intentional single quotes.
+

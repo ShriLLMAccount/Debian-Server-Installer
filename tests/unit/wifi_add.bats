@@ -9,7 +9,7 @@ load ../helpers/common
 
 setup() {
     [[ $EUID == 0 ]] || skip "needs root (mount namespace)"
-    command -v unshare >/dev/null && command -v script >/dev/null || skip "needs unshare and script"
+    { command -v unshare && command -v script; } >/dev/null || skip "needs unshare and script"
     unshare -m true 2>/dev/null || skip "mount namespaces not available"
     REPO=$(cd "$BATS_TEST_DIRNAME/../.." && pwd)
     T=$BATS_TEST_TMPDIR
@@ -29,6 +29,7 @@ EOF
 # $T/state/dsi-wlan0.conf and kept between calls of the same test.
 wifi_add() {
     printf '%s\n' "$@" >"$T/input" # every answer ends with a newline, or read waits
+    # shellcheck disable=SC2016 # expanded by the inner bash
     unshare -m bash -c '
         set -e
         T=$1 REPO=$2
@@ -57,8 +58,9 @@ psk() { python3 -c 'import hashlib,sys; print(hashlib.pbkdf2_hmac("sha1", sys.ar
     f=$T/state/dsi-wlan0.conf
     [[ $(stat -c %a "$f") == 600 ]]
     grep -qx "	psk=$(psk Home 'correct horse battery')" "$f"
-    ! grep -q 'correct horse' "$f"
-    ! grep -q '#psk' "$f"
+    # (bats: a negated command fails a test only as its last line, so count)
+    [[ $(grep -c 'correct horse' "$f") == 0 ]]
+    [[ $(grep -c '#psk' "$f") == 0 ]]
 }
 
 @test "spaces around the passphrase and the SSID are kept" {
@@ -76,7 +78,7 @@ psk() { python3 -c 'import hashlib,sys; print(hashlib.pbkdf2_hmac("sha1", sys.ar
     f=$T/state/dsi-wlan0.conf
     [[ $(grep -c '^network={' "$f") == 2 ]]
     grep -qx "	psk=$(psk 'Cafe\net' new-passphrase)" "$f"
-    ! grep -q "psk=$(psk 'Cafe\net' old-passphrase)" "$f"
+    [[ $(grep -c "psk=$(psk 'Cafe\net' old-passphrase)" "$f") == 0 ]]
     grep -qx "	psk=$(psk Other other-passphrase)" "$f"
 }
 

@@ -69,6 +69,9 @@ lint_bash_syntax() {
     return "$rc"
 }
 lint_shellcheck() { shell_files | xargs -0 shellcheck -x; }
+# Bats files, errors only: e.g. a negated command that bats never checks
+# (SC2314). ShellCheck's other advice fits test files poorly.
+lint_shellcheck_bats() { git ls-files -co --exclude-standard -z -- '*.bats' | xargs -0 shellcheck -x -S error; }
 lint_bats_syntax() {
     local f rc=0
     for f in tests/unit/*.bats tests/integration/*.bats; do
@@ -87,7 +90,12 @@ lint_python_compile() { python3 -m compileall -q python tests/python scripts/dev
 # ------------------------------------------------------------------ static
 run_static() {
     step "bash/sh syntax" lint_bash_syntax
-    if need shellcheck; then step "shellcheck" lint_shellcheck; else skip shellcheck "not installed"; fi
+    if need shellcheck; then
+        step "shellcheck" lint_shellcheck
+        step "shellcheck (bats, errors)" lint_shellcheck_bats
+    else
+        skip shellcheck "not installed"
+    fi
     if need ruff; then step "ruff" lint_ruff; else skip ruff "not installed"; fi
     if need black; then step "black --check" lint_black; else skip black "not installed"; fi
     step "python compile" lint_python_compile
