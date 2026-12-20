@@ -10,6 +10,7 @@ import http.server
 import importlib.util
 import io
 import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -29,6 +30,12 @@ _spec.loader.exec_module(relay)
         ("http://security.debian.org/debian-security/dists/trixie-security/Release", None),
         ("/debian/dists/trixie/main/installer-amd64/current/images/MANIFEST", "deb.debian.org"),
         ("/debian/pool/main/libg/libgcc/libgcc-s1_14.2.0+1_amd64.deb", "deb.debian.org:80"),
+        # APT percent-encodes "+" and "~" (found by a real Debian VM install).
+        (
+            "http://security.debian.org/debian-security/pool/updates/main/g/glibc/libc6_2.41-12%2bdeb13u6_amd64.deb",
+            None,
+        ),
+        ("http://deb.debian.org/debian/pool/main/o/openssl/libssl3t64_3.5.10-1%7Edeb13u1_amd64.deb", None),
     ],
 )
 def test_allowed_targets(target, host):
@@ -54,6 +61,14 @@ def test_allowed_targets(target, host):
         ("/debian/pool/x", "evil.example"),
         ("/debian/pool/x", None),
         ("/debian/pool/%2e%2e/x", "deb.debian.org"),
+        ("/debian/pool%2f..%2f..%2fetc/passwd", "deb.debian.org"),
+        ("/debian%2f%2fpool/x", "deb.debian.org"),
+        ("/debian/pool/%252e%252e/x", "deb.debian.org"),  # double encoding
+        ("/debian/pool/a%20b", "deb.debian.org"),
+        ("/debian/pool/%00x", "deb.debian.org"),
+        ("/debian/pool/%zz", "deb.debian.org"),
+        ("/debian/pool/%ff", "deb.debian.org"),  # not valid UTF-8
+        ("/%64ebian/../etc/passwd", "deb.debian.org"),
     ],
 )
 def test_refused_targets(target, host):
@@ -103,6 +118,14 @@ def servers(tmp_path, monkeypatch):
     up.server_close()
 
 
+def _stat(rl, key, want, timeout=5.0):
+    """Wait for a relay counter: the handler updates it after the response."""
+    deadline = time.monotonic() + timeout
+    while rl.stats[key] != want and time.monotonic() < deadline:
+        time.sleep(0.01)
+    return rl.stats[key]
+
+
 def _get(rl, target, method="GET", headers=None):
     conn = http.client.HTTPConnection("127.0.0.1", rl.server_address[1], timeout=10)
     conn.request(method, target, headers=headers or {})
@@ -124,7 +147,22 @@ def test_pool_files_are_relayed_and_cached(servers):
     _Upstream.files.clear()
     status, body2 = _get(rl, url)
     assert status == 200 and body2 == body
-    assert rl.stats["hits"] == 1
+    assert _stat(rl, "hits", 1) == 1
+
+
+def test_percent_encoded_names_are_forwarded_as_sent_and_cached_decoded(servers):
+    rl, cache = servers
+    _Upstream.files["/debian/pool/main/g/glibc/libc6_2.41-12%2bdeb13u6_amd64.deb"] = b"L" * 1000
+    url = "http://deb.debian.org/debian/pool/main/g/glibc/libc6_2.41-12%2bdeb13u6_amd64.deb"
+    status, body = _get(rl, url)
+    assert status == 200 and body == b"L" * 1000
+    cached = cache / "debian/pool/main/g/glibc/libc6_2.41-12+deb13u6_amd64.deb"
+    assert cached.read_bytes() == body
+    # The plain spelling is served from the same cache entry.
+    _Upstream.files.clear()
+    status, body2 = _get(rl, "http://deb.debian.org/debian/pool/main/g/glibc/libc6_2.41-12+deb13u6_amd64.deb")
+    assert status == 200 and body2 == body
+    assert _stat(rl, "hits", 1) == 1
 
 
 def test_index_files_are_never_cached(servers):

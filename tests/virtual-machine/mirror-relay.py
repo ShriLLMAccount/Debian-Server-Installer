@@ -49,6 +49,11 @@ ALLOWED_HOSTS = {
     "deb.debian.org": ("/debian/", "/debian-security/"),
     "security.debian.org": ("/debian-security/",),
 }
+# Raw request paths may carry percent escapes: APT encodes "+" and "~" in
+# package file names (libc6_2.41-12%2bdeb13u6_amd64.deb). Every safety check
+# runs on the decoded path, which must use the plain character set (so an
+# escaped "/", "." or "%" cannot smuggle in traversal or double encoding).
+SAFE_RAW_PATH = re.compile(r"^/(?:[A-Za-z0-9._+~/-]|%[0-9A-Fa-f]{2})+$")
 SAFE_PATH = re.compile(r"^/[A-Za-z0-9._+~/-]+$")
 CACHEABLE = re.compile(r"/(pool|by-hash)/")
 CHUNK = 256 * 1024
@@ -79,11 +84,19 @@ def check_request_target(target: str, host_header: str | None) -> tuple[str, str
     prefixes = ALLOWED_HOSTS.get(host)
     if prefixes is None:
         raise ValueError(f"host {host!r} is not allowed")
-    if not SAFE_PATH.match(path) or ".." in path.split("/") or "//" in path:
+    if not SAFE_RAW_PATH.match(path):
         raise ValueError("unsafe path")
-    if not path.startswith(prefixes):
+    decoded = decoded_path(path)
+    if not SAFE_PATH.match(decoded) or ".." in decoded.split("/") or "//" in decoded:
+        raise ValueError("unsafe path")
+    if not decoded.startswith(prefixes):
         raise ValueError(f"path not allowed for {host}")
     return host, path
+
+
+def decoded_path(path: str) -> str:
+    """Percent-decoded form of a request path (used for checks and the cache)."""
+    return urllib.parse.unquote(path, errors="strict")
 
 
 class Relay(http.server.ThreadingHTTPServer):
@@ -148,7 +161,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.close_connection = True
             self._error(403, f"refused: {exc}")
             return
-        cached = self.server.cache / path.lstrip("/")
+        # The upstream request keeps APT's encoding; the cache is keyed on
+        # the decoded name so encoded and plain requests share one entry.
+        cached = self.server.cache / decoded_path(path).lstrip("/")
         if CACHEABLE.search(path) and cached.is_file():
             self._send_file(cached)
             return
