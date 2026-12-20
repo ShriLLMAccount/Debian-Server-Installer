@@ -280,9 +280,12 @@ _schedule_auto_revert() {
             return 1
         }
     else
+        # Without systemd: a detached timer process. It must not inherit the
+        # run lock (its own `dsi rollback` would then always be refused).
         # shellcheck disable=SC2016  # positional parameters expand inside the child shell
         nohup bash -c 'sleep "$1"; exec "$2" --yes --unattended rollback --run "$3" --module "$4" --if-unconfirmed' \
-            dsi-revert "$timeout" "$DSI_HOME/bin/dsi" "$DSI_RUN_ID" "$modules" >/dev/null 2>&1 &
+            dsi-revert "$timeout" "$DSI_HOME/bin/dsi" "$DSI_RUN_ID" "$modules" \
+            >>"$DSI_RUN_DIR/revert.log" 2>&1 </dev/null {DSI_LOCK_FD}>&- &
     fi
     log_warn "Remote-access settings ($modules) changed over SSH."
     log_warn "Open a NEW SSH session to verify access, then run:  sudo dsi confirm"
@@ -336,12 +339,31 @@ cmd_apply() {
 
     DSI_MODULE_RESULTS=$(mktemp "$(dsi_tmpdir)/results.XXXXXX")
     export DSI_MODULE_RESULTS
-    local m rc failed=0 key
+    local m rc failed=0 key remote=0 skip_risky=0 risky_sel=''
+    if ! is_dry_run && is_live_system && ((OPT_FIRSTBOOT == 0)) && is_remote_session; then
+        remote=1
+        for m in "${mods[@]}"; do
+            module_enabled "$m" && module_is_remote_risk "$m" && risky_sel+="${risky_sel:+, }$m"
+        done
+        if [[ -n $risky_sel ]]; then
+            log_warn "this is a remote (SSH) session and these modules can affect remote access: $risky_sel"
+            log_warn "changes to them arm an automatic revert after $(cfg FIREWALL_CONFIRM_TIMEOUT)s unless you run 'sudo dsi confirm' from a NEW SSH session"
+            if ! confirm "Apply $risky_sel over SSH?"; then
+                skip_risky=1
+                log_warn "skipping $risky_sel (not confirmed; use --yes to confirm non-interactively)"
+            fi
+        fi
+    fi
     for m in "${mods[@]}"; do
         if ! module_enabled "$m"; then
             key=$(module_enable_key "$m")
             log_skip "$m: disabled ($key=false)"
             printf '%s disabled 0\n' "$m" >>"$DSI_MODULE_RESULTS"
+            continue
+        fi
+        if ((skip_risky == 1)) && module_is_remote_risk "$m"; then
+            log_skip "$m: not confirmed for a remote session"
+            printf '%s skipped 0\n' "$m" >>"$DSI_MODULE_RESULTS"
             continue
         fi
         log_step "$m — $(module_description "$m")"
@@ -370,7 +392,9 @@ cmd_apply() {
         while read -r m st ch; do
             [[ $ch == 1 && $st == ok ]] && module_is_remote_risk "$m" && risky+="${risky:+,}$m"
         done <"$DSI_MODULE_RESULTS"
-        if [[ -n $risky ]] && is_live_system && is_remote_session && [[ $DSI_UNATTENDED != 1 ]]; then
+        # Armed for every remote run, unattended ones included (automation can
+        # confirm from a new connection); never for first-boot provisioning.
+        if [[ -n $risky ]] && ((remote == 1)); then
             _schedule_auto_revert "$risky" || failed=1
         fi
     fi

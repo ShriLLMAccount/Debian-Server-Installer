@@ -213,9 +213,49 @@ is_root() { [[ $EUID -eq 0 ]]; }
 # True when the engine operates on the live system (not an alternate root).
 is_live_system() { [[ -z $DSI_ROOT ]]; }
 
-# Detect whether the current session arrived over SSH.
+# Detect whether the current session arrived over SSH. The environment is not
+# enough: sudo's default env_reset removes SSH_CONNECTION, SSH_CLIENT and
+# SSH_TTY, so `sudo dsi apply` over SSH would look local. Also look for an
+# sshd ancestor process, and ask logind whether this process's session is
+# remote (catches tmux/screen sessions started over SSH, whose processes are
+# re-parented away from sshd but stay in the login session's cgroup).
+# DSI_REMOTE_SESSION=yes|no overrides the detection (tests, unusual setups).
+# DSI_PROC_ROOT prefixes /proc (tests).
 is_remote_session() {
-    [[ -n ${SSH_CONNECTION:-} || -n ${SSH_CLIENT:-} || -n ${SSH_TTY:-} ]]
+    case ${DSI_REMOTE_SESSION:-} in
+        yes) return 0 ;;
+        no) return 1 ;;
+    esac
+    [[ -n ${SSH_CONNECTION:-} || -n ${SSH_CLIENT:-} || -n ${SSH_TTY:-} ]] && return 0
+    _dsi_sshd_ancestor "$BASHPID" && return 0
+    _dsi_logind_session_remote "$BASHPID" && return 0
+    return 1
+}
+
+# _dsi_sshd_ancestor PID -> 0 if PID or one of its ancestors is an sshd
+# process (OpenSSH ≥ 9.8 runs sessions as sshd-session).
+_dsi_sshd_ancestor() {
+    local pid=$1 proc=${DSI_PROC_ROOT:-}/proc comm ppid n=0
+    while [[ $pid =~ ^[0-9]+$ ]] && ((pid > 1 && n < 128)); do
+        comm=$(cat "$proc/$pid/comm" 2>/dev/null) || return 1
+        case $comm in
+            sshd | sshd-session | sshd-auth) return 0 ;;
+        esac
+        ppid=$(sed -n 's/^PPid:[[:space:]]*//p' "$proc/$pid/status" 2>/dev/null) || return 1
+        pid=$ppid
+        n=$((n + 1))
+    done
+    return 1
+}
+
+# _dsi_logind_session_remote PID -> 0 if logind reports PID's login session
+# (from its session-N.scope cgroup) as remote.
+_dsi_logind_session_remote() {
+    local proc=${DSI_PROC_ROOT:-}/proc sid
+    have_cmd loginctl || return 1
+    sid=$(sed -n 's#.*/session-\([A-Za-z0-9]*\)\.scope$#\1#p' "$proc/$1/cgroup" 2>/dev/null | head -n1)
+    [[ -n $sid ]] || return 1
+    [[ $(loginctl show-session "$sid" -p Remote --value 2>/dev/null) == yes ]]
 }
 
 # Create this process's temporary directory. Must run in the main shell

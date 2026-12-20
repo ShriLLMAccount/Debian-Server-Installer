@@ -14,6 +14,7 @@ dsi_lib_load() {
     export TMPDIR=$BATS_TEST_TMPDIR
     export NO_COLOR=1
     unset DSI_TMP DSI_RUN_ID DSI_RUN_DIR DSI_LOG_FILE
+    export DSI_REMOTE_SESSION=${DSI_REMOTE_SESSION_TEST:-no} # deterministic over SSH
     DSI_DRY_RUN=0 DSI_ASSUME_YES=0 DSI_UNATTENDED=1 DSI_VERBOSE=0 DSI_QUIET=0
     mkdir -p "$DSI_ROOT/etc" "$DSI_SYSFS_ROOT"
     local f

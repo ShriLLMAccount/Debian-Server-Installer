@@ -12,6 +12,7 @@ setup() {
     R=$BATS_TEST_TMPDIR/root
     export TMPDIR=$BATS_TEST_TMPDIR NO_COLOR=1 DSI_SYSFS_ROOT=$BATS_TEST_TMPDIR/hw
     unset SSH_CONNECTION SSH_CLIENT SSH_TTY
+    export DSI_REMOTE_SESSION=no # deterministic when the tests run over SSH
     mkdir -p "$H/bin" "$H/modules" "$R/etc" "$DSI_SYSFS_ROOT"
     cp "$REPO/bin/dsi" "$H/bin/dsi"
     for d in lib configuration profiles services scripts python; do ln -s "$REPO/$d" "$H/$d"; done

@@ -247,3 +247,37 @@ first push is observed).
 
 **Next:** commit/push; QEMU harness `tests/virtual-machine/`; request mirror
 access for a real Debian 13 installation in a VM.
+
+## 2026-12-20 10:30 — Remote-session safety net: three bugs fixed
+
+Found while designing the VM harness (which runs `sudo dsi ...` over SSH).
+
+**Bug 11 (safety):** `is_remote_session` looked only at `SSH_CONNECTION`,
+`SSH_CLIENT` and `SSH_TTY`. sudo's default `env_reset` removes all three
+(verified with `sudo -V`), so `sudo dsi apply` over SSH — the normal way to
+run it — looked local and never armed the automatic revert of ssh/firewall
+changes. Fix: also walk the process ancestry for `sshd`/`sshd-session`
+(OpenSSH ≥ 9.8 names) and ask logind whether the process's
+`session-N.scope` is remote (covers tmux/screen started over SSH).
+`DSI_REMOTE_SESSION=yes|no` overrides. Unit tests with fake /proc trees and
+a stub `loginctl` (`tests/unit/remote_session.bats`, 13).
+
+**Bug 12:** without systemd, the fallback revert timer (`nohup ... &`)
+inherited the run lock's file descriptor, so its own `dsi rollback` was
+always refused ("another dsi process is running") and the lock stayed held
+for the whole window. Fix: close the lock fd for that child; its output now
+goes to `runs/<id>/revert.log`.
+
+**Bug 13 (doc/behaviour mismatch):** `docs/INSTALLATION.md` said that `dsi
+apply` over SSH asks before applying ssh/firewall; no such prompt existed.
+Implemented: over SSH, the remote-risk modules are listed with the revert
+timeout and need confirmation (`--yes` confirms non-interactively; otherwise
+they are skipped and reported as `skipped`). The revert is now armed for every
+remote apply, unattended ones included, and never for `--firstboot`.
+
+**Tests:** new container scenario `remote` (fake `sshd-session` ancestor, no
+SSH_* variables): unconfirmed run skips ssh/firewall; confirmed run arms the
+revert, which fires after 30 s and restores only ssh/firewall; `dsi confirm`
+keeps the change; local and first-boot runs arm nothing. Container tier
+11/11, bats unit 98/98, pytest 99/99 (incl. 25 new relay tests), static all
+PASS.

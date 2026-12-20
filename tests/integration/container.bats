@@ -40,3 +40,4 @@ scenario() {
 @test "first-boot provisioning records completion" { scenario firstboot; }
 @test "apply refuses a non-Debian-13 system" { scenario unsupported_os; }
 @test "host name and accounts under an alternate root" { scenario altroot; }
+@test "remote sessions: confirmation, automatic revert and dsi confirm" { scenario remote; }

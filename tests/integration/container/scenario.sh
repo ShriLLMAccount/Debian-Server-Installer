@@ -274,6 +274,74 @@ scenario_altroot() {
     check "host /etc/hostname untouched" hasnt '^srv$' /etc/hostname
 }
 
+wait_rolled_back() { # wait_rolled_back RUN_ID SECONDS
+    local i
+    for ((i = 0; i < $2; i++)); do
+        grep -q rolled-back "/var/lib/dsi/runs/$1/status" 2>/dev/null && return 0
+        sleep 1
+    done
+    return 1
+}
+
+scenario_remote() {
+    # Remote-session safety net (ssh and firewall are MODULE_REMOTE_RISK).
+    # The environment has no SSH_* variables, as after sudo's env_reset, so
+    # detection must come from the sshd ancestor process: a copy of bash
+    # named sshd-session plays the SSH daemon's session process.
+    setup macbookpro11-5 macbookpro11-5
+    unset SSH_CONNECTION SSH_CLIENT SSH_TTY
+    cp /bin/bash /usr/local/bin/sshd-session
+    printf 'FIREWALL_CONFIRM_TIMEOUT=30\n' >>/etc/dsi/dsi.conf
+    # "; true" stops bash from exec'ing the last command, so sshd-session
+    # stays an ancestor as the real one does.
+    remote() { /usr/local/bin/sshd-session -c "$*; true" </dev/null; }
+    local rc=0 run
+
+    remote /usr/local/sbin/dsi --unattended apply >/tmp/r1.log 2>&1 || rc=$?
+    check "unconfirmed remote apply exits 0" test "$rc" = 0
+    check "remote session detected without SSH_* variables" has 'remote (SSH) session' /tmp/r1.log
+    check "ssh skipped without confirmation" grep -Eq '^ +ssh +skipped' /tmp/r1.log
+    check "firewall skipped without confirmation" grep -Eq '^ +firewall +skipped' /tmp/r1.log
+    check "sshd drop-in not written" test ! -e /etc/ssh/sshd_config.d/20-dsi.conf
+    check "firewall not written" test ! -e /etc/dsi/firewall.nft
+    check "other modules applied" test -e /etc/mbpfan.conf
+    check "no revert armed when nothing risky changed" test ! -e "/var/lib/dsi/runs/$(newest_run)/revert-scheduled"
+
+    rc=0
+    remote /usr/local/sbin/dsi --yes --unattended apply >/tmp/r2.log 2>&1 || rc=$?
+    run=$(newest_run)
+    check "confirmed remote apply exits 0" test "$rc" = 0
+    check "ssh applied" test -e /etc/ssh/sshd_config.d/20-dsi.conf
+    check "firewall applied" test -e /etc/dsi/firewall.nft
+    check "automatic revert armed" test -e "/var/lib/dsi/runs/$run/revert-scheduled"
+    check "operator told how to confirm" has 'dsi confirm' /tmp/r2.log
+    check "unconfirmed run is reverted after the timeout" wait_rolled_back "$run" 90
+    check "sshd drop-in reverted" test ! -e /etc/ssh/sshd_config.d/20-dsi.conf
+    check "firewall reverted" test ! -e /etc/dsi/firewall.nft
+    check "non-risky modules not reverted" test -e /etc/mbpfan.conf
+
+    rc=0
+    remote /usr/local/sbin/dsi --yes apply >/tmp/r3.log 2>&1 || rc=$?
+    run=$(newest_run)
+    check "re-apply exits 0" test "$rc" = 0
+    check "revert armed again" test -e "/var/lib/dsi/runs/$run/revert-scheduled"
+    remote /usr/local/sbin/dsi confirm >/tmp/r4.log 2>&1
+    check "confirm acknowledged" has "confirmed run $run" /tmp/r4.log
+    sleep 40
+    check "confirmed run is not reverted" hasnt rolled-back "/var/lib/dsi/runs/$run/status"
+    check "confirmed sshd drop-in kept" test -e /etc/ssh/sshd_config.d/20-dsi.conf
+
+    # Local session: no prompt, no revert. First boot: never a revert.
+    printf 'SSH_MAX_AUTH_TRIES=3\n' >>/etc/dsi/dsi.conf
+    dsi apply ssh >/tmp/r5.log 2>&1
+    check "local apply arms no revert" test ! -e "/var/lib/dsi/runs/$(newest_run)/revert-scheduled"
+    printf 'SSH_MAX_AUTH_TRIES=5\n' >>/etc/dsi/dsi.conf
+    remote /usr/local/sbin/dsi --unattended --yes --firstboot apply ssh >/tmp/r6.log 2>&1
+    check "first-boot apply arms no revert" test ! -e "/var/lib/dsi/runs/$(newest_run)/revert-scheduled"
+    check "first-boot apply is not prompted" hasnt 'remote (SSH) session' /tmp/r6.log
+    check "no forbidden tools executed" forbidden_never_called
+}
+
 name=${1:?usage: scenario.sh NAME}
 declare -F "scenario_$name" >/dev/null || {
     echo "unknown scenario $name" >&2
