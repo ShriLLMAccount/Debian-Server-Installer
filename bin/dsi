@@ -1,0 +1,614 @@
+#!/usr/bin/env bash
+# dsi — Debian Server Installer provisioning engine.
+# See `dsi help` and docs/ADMINISTRATION.md.
+set -Eeuo pipefail
+export LC_ALL=C
+umask 022
+
+_self=$(readlink -f -- "${BASH_SOURCE[0]}")
+DSI_HOME=$(cd -- "$(dirname -- "$_self")/.." && pwd)
+export DSI_HOME
+
+# shellcheck source=../lib/common.sh
+source "$DSI_HOME/lib/common.sh"
+# shellcheck source=../lib/validate.sh
+source "$DSI_HOME/lib/validate.sh"
+# shellcheck source=../lib/config.sh
+source "$DSI_HOME/lib/config.sh"
+# shellcheck source=../lib/state.sh
+source "$DSI_HOME/lib/state.sh"
+# shellcheck source=../lib/system.sh
+source "$DSI_HOME/lib/system.sh"
+# shellcheck source=../lib/hardware.sh
+source "$DSI_HOME/lib/hardware.sh"
+# shellcheck source=../lib/profile.sh
+source "$DSI_HOME/lib/profile.sh"
+# shellcheck source=../lib/module.sh
+source "$DSI_HOME/lib/module.sh"
+
+usage() {
+    cat <<'EOF'
+Usage: dsi [global options] <command> [arguments]
+
+Commands:
+  detect [--json]          Show detected hardware and the matching profile
+  profiles                 List hardware profiles
+  modules                  List modules and whether they are enabled
+  config [--sources]       Print the effective configuration
+  validate                 Validate the configuration and exit
+  plan [MODULE...]         Show what 'apply' would change (dry-run)
+  apply [MODULE...]        Apply enabled modules (all by default)
+  verify [MODULE...]       Check the converged state
+  status                   Profile, recent runs and key services
+  runs                     List provisioning runs
+  rollback --last|--run ID [--module M[,M...]] [--if-unconfirmed]
+                           Revert the changes journalled in a run
+  remove MODULE...         Restore the pre-DSI state for modules
+  confirm                  Keep SSH/firewall changes made over SSH (cancel auto-revert)
+  configure [--output F]   Interactive configuration wizard
+  wifi-add                 Interactively add a Wi-Fi network (stores a hashed PSK)
+  version                  Print the version
+
+Global options:
+  -c, --config FILE        Configuration file (default: /etc/dsi/dsi.conf if present)
+  -p, --profile NAME       Hardware profile (overrides DSI_PROFILE)
+  -s, --set KEY=VALUE      Override one configuration key (repeatable)
+  -n, --dry-run            Show intended changes without making them
+  -y, --yes                Assume "yes" for confirmations
+      --unattended         Non-interactive mode (used at first boot)
+      --firstboot          Record first-boot provisioning status
+      --keep-going         Continue with other modules after a failure
+      --root DIR           Operate on an alternate root directory (testing)
+  -v, --verbose            Verbose output
+  -q, --quiet              Less output
+  -h, --help               This help
+EOF
+}
+
+# ----------------------------------------------------------- arguments ----
+OPT_CONFIG=''
+OPT_PROFILE=''
+OPT_SETS=()
+OPT_FIRSTBOOT=0
+OPT_KEEP_GOING=0
+CMD=''
+CMD_ARGS=()
+
+parse_args() {
+    while (($# > 0)); do
+        case $1 in
+            -c | --config)
+                OPT_CONFIG=${2:?--config needs a file}
+                shift 2
+                ;;
+            -p | --profile)
+                OPT_PROFILE=${2:?--profile needs a name}
+                shift 2
+                ;;
+            -s | --set)
+                OPT_SETS+=("${2:?--set needs KEY=VALUE}")
+                shift 2
+                ;;
+            -n | --dry-run)
+                DSI_DRY_RUN=1
+                shift
+                ;;
+            -y | --yes)
+                DSI_ASSUME_YES=1
+                shift
+                ;;
+            --unattended)
+                DSI_UNATTENDED=1
+                shift
+                ;;
+            --firstboot)
+                OPT_FIRSTBOOT=1
+                shift
+                ;;
+            --keep-going)
+                OPT_KEEP_GOING=1
+                shift
+                ;;
+            --root)
+                DSI_ROOT=${2:?--root needs a directory}
+                DSI_ROOT=${DSI_ROOT%/}
+                [[ -d $DSI_ROOT ]] || die "--root: $DSI_ROOT is not a directory"
+                DSI_ROOT=$(cd -- "$DSI_ROOT" && pwd)
+                shift 2
+                ;;
+            -v | --verbose)
+                DSI_VERBOSE=1
+                shift
+                ;;
+            -q | --quiet)
+                DSI_QUIET=1
+                shift
+                ;;
+            -h | --help | help)
+                usage
+                exit 0
+                ;;
+            --)
+                shift
+                break
+                ;;
+            -*)
+                if [[ -z $CMD ]]; then
+                    die "unknown option: $1 (see dsi --help)"
+                fi
+                CMD_ARGS+=("$1")
+                shift
+                ;;
+            *)
+                if [[ -z $CMD ]]; then
+                    CMD=$1
+                else
+                    CMD_ARGS+=("$1")
+                fi
+                shift
+                ;;
+        esac
+    done
+    CMD_ARGS+=("$@")
+    # Recompute paths derived from DSI_ROOT.
+    DSI_STATE_DIR="${DSI_ROOT}/var/lib/dsi"
+    DSI_LOG_DIR="${DSI_ROOT}/var/log/dsi"
+    DSI_ETC_DIR="${DSI_ROOT}/etc/dsi"
+    export DSI_ROOT DSI_SYSFS_ROOT DSI_DRY_RUN DSI_ASSUME_YES DSI_UNATTENDED DSI_VERBOSE DSI_QUIET
+}
+
+# ------------------------------------------------------- configuration ----
+DSI_PROFILE_RESOLVED=''
+DSI_CONFIG_FILE=''
+
+load_configuration() {
+    local strict=${1:-1}
+    config_load_schema "$DSI_HOME/configuration/schema.conf"
+
+    DSI_CONFIG_FILE=$OPT_CONFIG
+    if [[ -z $DSI_CONFIG_FILE && -f $DSI_ETC_DIR/dsi.conf ]]; then
+        DSI_CONFIG_FILE=$DSI_ETC_DIR/dsi.conf
+    fi
+
+    # Pass 1: find the configured profile.
+    config_init_defaults
+    [[ -n $DSI_CONFIG_FILE ]] && config_parse_file "$DSI_CONFIG_FILE" "$DSI_CONFIG_FILE"
+    local kv
+    for kv in "${OPT_SETS[@]}"; do config_set_override "$kv" || true; done
+    [[ -n $OPT_PROFILE ]] && config_set_override "DSI_PROFILE=$OPT_PROFILE"
+    if ((${#DSI_CFG_ERRORS[@]} > 0)); then
+        config_print_errors
+        die "configuration has errors"
+    fi
+    validate_type profile "${DSI_CFG[DSI_PROFILE]}" || die "DSI_PROFILE: $VALIDATE_ERR"
+    DSI_PROFILE_RESOLVED=$(profile_resolve "${DSI_CFG[DSI_PROFILE]}")
+
+    # Pass 2: defaults < profile < config file < --set.
+    config_init_defaults
+    local pconf
+    pconf="$(profile_dir "$DSI_PROFILE_RESOLVED")/profile.conf"
+    [[ -f $pconf ]] && config_parse_file "$pconf" "profile:$DSI_PROFILE_RESOLVED"
+    [[ -n $DSI_CONFIG_FILE ]] && config_parse_file "$DSI_CONFIG_FILE" "$DSI_CONFIG_FILE"
+    for kv in "${OPT_SETS[@]}"; do config_set_override "$kv" || true; done
+    [[ -n $OPT_PROFILE ]] && config_set_override "DSI_PROFILE=$OPT_PROFILE"
+    ((OPT_KEEP_GOING == 1)) && DSI_CFG[DSI_KEEP_GOING]=true
+
+    if ! config_validate; then
+        config_print_errors
+        if [[ $strict == 1 ]]; then
+            die "configuration is invalid (${#DSI_CFG_ERRORS[@]} error(s))"
+        fi
+        return 1
+    fi
+    return 0
+}
+
+check_supported_os() {
+    local id ver codename
+    id=$(os_release_get ID 2>/dev/null) || id=unknown
+    ver=$(os_release_get VERSION_ID 2>/dev/null) || ver=''
+    codename=$(os_release_get VERSION_CODENAME 2>/dev/null) || codename=''
+    if [[ $id == debian && ($ver == 13 || $codename == trixie) ]]; then
+        return 0
+    fi
+    if cfg_true DSI_ALLOW_UNSUPPORTED_OS; then
+        log_warn "unsupported OS ($id ${ver:-$codename}); continuing because DSI_ALLOW_UNSUPPORTED_OS=true"
+        return 0
+    fi
+    if is_dry_run; then
+        log_warn "unsupported OS ($id ${ver:-$codename}); dry-run continues, apply would refuse"
+        return 0
+    fi
+    die "this system is $id ${ver:-$codename}; DSI supports Debian 13 (trixie). Set DSI_ALLOW_UNSUPPORTED_OS=true only for testing."
+}
+
+# ---------------------------------------------------------------- lock ----
+dsi_lock() {
+    local dir
+    if is_live_system; then dir=/run/dsi; else dir=$DSI_STATE_DIR; fi
+    mkdir -p "$dir"
+    exec {DSI_LOCK_FD}>"$dir/dsi.lock"
+    if ! flock -n "$DSI_LOCK_FD"; then
+        die "another dsi process is running (lock $dir/dsi.lock)"
+    fi
+}
+
+# ------------------------------------------------------------ commands ----
+cmd_version() { printf 'dsi %s\n' "$DSI_VERSION"; }
+
+cmd_detect() {
+    local json=0
+    [[ ${CMD_ARGS[0]:-} == --json ]] && json=1
+    if [[ $json == 1 ]]; then
+        local s
+        s=$(hw_summary_json)
+        printf '%s,"profile":"%s"}\n' "${s%\}}" "$(profile_detect)"
+        return
+    fi
+    hw_summary
+    printf 'profile=%s\n' "$(profile_detect)"
+}
+
+cmd_profiles() {
+    local p detected
+    detected=$(profile_detect)
+    for p in $(profile_list); do
+        printf '%-18s %s%s\n' "$p" "$(profile_meta "$p" PROFILE_DESCRIPTION || true)" \
+            "$([[ $p == "$detected" ]] && echo '  [detected]')"
+    done
+}
+
+cmd_modules() {
+    load_configuration
+    local m key state
+    for m in "${DSI_MODULE_ORDER[@]}"; do
+        key=$(module_enable_key "$m")
+        if module_enabled "$m"; then state=enabled; else state=disabled; fi
+        printf '%-12s %-9s %-34s %s\n' "$m" "$state" "${key:-}" "$(module_description "$m")"
+    done
+}
+
+cmd_config() {
+    load_configuration
+    local src=0
+    [[ ${CMD_ARGS[0]:-} == --sources ]] && src=1
+    printf '# profile: %s\n# config file: %s\n' "$DSI_PROFILE_RESOLVED" "${DSI_CONFIG_FILE:-<none>}"
+    config_dump "$src"
+}
+
+cmd_validate() {
+    if load_configuration 0; then
+        log_ok "configuration valid (profile $DSI_PROFILE_RESOLVED, file ${DSI_CONFIG_FILE:-<none>})"
+        return 0
+    fi
+    return 1
+}
+
+_print_summary() {
+    local results=$1 name status changed
+    [[ -s $results ]] || return 0
+    log_info ""
+    log_info "Summary:"
+    while read -r name status changed; do
+        local note=''
+        [[ $changed == 1 ]] && note=' (changed)'
+        is_dry_run && [[ $changed == 1 ]] && note=' (would change)'
+        log_info "$(printf '  %-12s %s%s' "$name" "$status" "$note")"
+    done <"$results"
+}
+
+_schedule_auto_revert() {
+    local modules=$1 timeout unit
+    timeout=$(cfg FIREWALL_CONFIRM_TIMEOUT)
+    unit="dsi-revert-${DSI_RUN_ID//[^A-Za-z0-9]/-}"
+    printf '%s\n' "$unit" >"$DSI_RUN_DIR/revert-scheduled"
+    if have_cmd systemd-run && systemd_running; then
+        run_cmd systemd-run --quiet --unit="$unit" --on-active="${timeout}s" \
+            --timer-property=AccuracySec=1s \
+            "$DSI_HOME/bin/dsi" --yes --unattended rollback --run "$DSI_RUN_ID" \
+            --module "$modules" --if-unconfirmed || {
+            log_error "could not schedule the automatic revert; verify access now"
+            return 1
+        }
+    else
+        # shellcheck disable=SC2016  # positional parameters expand inside the child shell
+        nohup bash -c 'sleep "$1"; exec "$2" --yes --unattended rollback --run "$3" --module "$4" --if-unconfirmed' \
+            dsi-revert "$timeout" "$DSI_HOME/bin/dsi" "$DSI_RUN_ID" "$modules" >/dev/null 2>&1 &
+    fi
+    log_warn "Remote-access settings ($modules) changed over SSH."
+    log_warn "Open a NEW SSH session to verify access, then run:  sudo dsi confirm"
+    log_warn "Without confirmation these changes are reverted automatically in ${timeout}s."
+}
+
+_firstboot_record() {
+    local status=$1 attempts f
+    f=$DSI_STATE_DIR/firstboot.attempts
+    attempts=$(cat "$f" 2>/dev/null || echo 0)
+    [[ $attempts =~ ^[0-9]+$ ]] || attempts=0
+    attempts=$((attempts + 1))
+    printf '%s\n' "$attempts" >"$f"
+    if [[ $status == success ]]; then
+        printf 'success %s run=%s\n' "$(date -u +%FT%TZ)" "$DSI_RUN_ID" >"$DSI_STATE_DIR/firstboot.done"
+    elif ((attempts >= 3)); then
+        printf 'failed %s run=%s attempts=%s\n' "$(date -u +%FT%TZ)" "$DSI_RUN_ID" "$attempts" \
+            >"$DSI_STATE_DIR/firstboot.done"
+        log_error "first-boot provisioning failed $attempts times; giving up (see $DSI_LOG_FILE)"
+    else
+        log_error "first-boot provisioning failed (attempt $attempts of 3); it will retry at next boot"
+    fi
+}
+
+cmd_apply() {
+    load_configuration
+    require_root
+    check_supported_os
+    local -a mods=()
+    mapfile -t mods < <(module_select "${CMD_ARGS[@]}")
+
+    if ! is_dry_run; then
+        dsi_lock
+        local inc
+        inc=$(state_incomplete_runs | tr '\n' ' ')
+        if [[ -n $inc ]]; then
+            log_warn "incomplete earlier run(s): $inc"
+            log_warn "they were interrupted; files are never half-written, and this run re-converges."
+            log_warn "inspect with 'dsi runs' or revert with 'dsi rollback --run ID'."
+            for id in $inc; do printf 'interrupted\n' >"$DSI_STATE_DIR/runs/$id/status"; done
+        fi
+    fi
+    state_begin_run "dsi ${CMD} ${CMD_ARGS[*]}"
+    trap 'state_end_run interrupted; exit 130' INT TERM
+
+    if [[ -z $DSI_CONFIG_FILE ]]; then
+        log_warn "no configuration file; using profile '$DSI_PROFILE_RESOLVED' defaults"
+    fi
+    log_step "dsi $DSI_VERSION — profile $DSI_PROFILE_RESOLVED$(is_dry_run && echo ' — DRY RUN')"
+
+    DSI_MODULE_RESULTS=$(mktemp "$(dsi_tmpdir)/results.XXXXXX")
+    export DSI_MODULE_RESULTS
+    local m rc failed=0 key
+    for m in "${mods[@]}"; do
+        if ! module_enabled "$m"; then
+            key=$(module_enable_key "$m")
+            log_skip "$m: disabled ($key=false)"
+            printf '%s disabled 0\n' "$m" >>"$DSI_MODULE_RESULTS"
+            continue
+        fi
+        log_step "$m — $(module_description "$m")"
+        rc=0
+        module_exec apply "$m" || rc=$?
+        if ((rc == DSI_RC_SKIPPED)); then
+            continue
+        elif ((rc != 0)); then
+            failed=1
+            log_error "module $m failed (exit $rc)"
+            if ! cfg_true DSI_KEEP_GOING; then
+                log_error "stopping; earlier changes are journalled in run $DSI_RUN_ID"
+                break
+            fi
+        fi
+    done
+    _print_summary "$DSI_MODULE_RESULTS"
+
+    if ! is_dry_run; then
+        # Effective configuration snapshot (secrets redacted) for status/diagnostics.
+        config_dump 1 >"$DSI_STATE_DIR/effective.conf"
+        chmod 0600 "$DSI_STATE_DIR/effective.conf"
+        printf 'profile=%s\n' "$DSI_PROFILE_RESOLVED" >>"$DSI_RUN_DIR/meta"
+
+        local risky=''
+        while read -r m st ch; do
+            [[ $ch == 1 && $st == ok ]] && module_is_remote_risk "$m" && risky+="${risky:+,}$m"
+        done <"$DSI_MODULE_RESULTS"
+        if [[ -n $risky ]] && is_live_system && is_remote_session && [[ $DSI_UNATTENDED != 1 ]]; then
+            _schedule_auto_revert "$risky" || failed=1
+        fi
+    fi
+
+    local status=success
+    ((failed == 1)) && status=failed
+    state_end_run "$status"
+    if ((OPT_FIRSTBOOT == 1)) && ! is_dry_run; then
+        _firstboot_record "$status"
+    fi
+    if [[ -n $DSI_RUN_DIR ]]; then
+        log_info "run $DSI_RUN_ID: $status (log: ${DSI_LOG_FILE#"$DSI_ROOT"})"
+    fi
+    ((failed == 0))
+}
+
+cmd_plan() {
+    DSI_DRY_RUN=1
+    export DSI_DRY_RUN
+    cmd_apply
+}
+
+cmd_verify() {
+    load_configuration
+    local -a mods=()
+    mapfile -t mods < <(module_select "${CMD_ARGS[@]}")
+    local m rc bad=0
+    for m in "${mods[@]}"; do
+        module_enabled "$m" || continue
+        log_step "verify $m"
+        rc=0
+        module_exec verify "$m" || rc=$?
+        if ((rc == DSI_RC_SKIPPED)); then
+            log_skip "$m: not applicable on this hardware"
+        elif ((rc != 0)); then
+            bad=1
+            log_error "$m: verification failed"
+        fi
+    done
+    ((bad == 0))
+}
+
+cmd_runs() {
+    local id st cmdline
+    while read -r id st; do
+        cmdline=$(sed -n 's/^command=//p' "$DSI_STATE_DIR/runs/$id/meta" 2>/dev/null)
+        printf '%-28s %-12s %s\n' "$id" "$st" "$cmdline"
+    done < <(state_list_runs)
+}
+
+cmd_status() {
+    load_configuration 0 || true
+    printf 'dsi %s\n' "$DSI_VERSION"
+    printf 'profile: %s (detected: %s)\n' "$DSI_PROFILE_RESOLVED" "$(profile_detect)"
+    printf 'config file: %s\n' "${DSI_CONFIG_FILE:-<none>}"
+    printf 'os: %s %s\n' "$(os_release_get ID 2>/dev/null || echo '?')" "$(os_release_get VERSION_ID 2>/dev/null || echo '?')"
+    if [[ -f $DSI_STATE_DIR/firstboot.done ]]; then
+        printf 'first boot: %s\n' "$(cat "$DSI_STATE_DIR/firstboot.done")"
+    fi
+    printf '\nrecent runs:\n'
+    cmd_runs | tail -n 5 | sed 's/^/  /'
+    local inc
+    inc=$(state_incomplete_runs | tr '\n' ' ')
+    [[ -n $inc ]] && printf 'incomplete runs: %s\n' "$inc"
+    printf '\nservices:\n'
+    local u
+    for u in ssh dsi-firewall tailscaled tlp mbpfan dsi-cpu-power dsi-battery-threshold \
+        dsi-apple-smc-charge-limit dsi-dgpu dsi-rapl-logger dsi-sysmon.timer smartd docker \
+        unattended-upgrades; do
+        local st act='-'
+        st=$(svc_state "$u")
+        [[ $st == not-found || $st == unknown ]] && continue
+        svc_is_active "$u" && act=active
+        printf '  %-30s %-10s %s\n' "$u" "$st" "$act"
+    done
+}
+
+cmd_rollback() {
+    local run='' filter='' if_unconfirmed=0
+    while ((${#CMD_ARGS[@]} > 0)); do
+        case ${CMD_ARGS[0]} in
+            --last)
+                run=$(state_list_runs | awk '$2 != "rolled-back" {id=$1} END {print id}')
+                CMD_ARGS=("${CMD_ARGS[@]:1}")
+                ;;
+            --run)
+                run=${CMD_ARGS[1]:-}
+                CMD_ARGS=("${CMD_ARGS[@]:2}")
+                ;;
+            --module)
+                filter=${CMD_ARGS[1]:-}
+                CMD_ARGS=("${CMD_ARGS[@]:2}")
+                ;;
+            --if-unconfirmed)
+                if_unconfirmed=1
+                CMD_ARGS=("${CMD_ARGS[@]:1}")
+                ;;
+            *) die "rollback: unknown argument ${CMD_ARGS[0]}" ;;
+        esac
+    done
+    [[ -n $run ]] || die "rollback: specify --last or --run ID (see 'dsi runs')"
+    [[ $run =~ ^[0-9]{8}T[0-9]{6}Z-[0-9]+$ ]] || die "rollback: invalid run id '$run'"
+    [[ -d $DSI_STATE_DIR/runs/$run ]] || die "rollback: no such run '$run'"
+    if [[ -n $filter ]]; then
+        local f
+        for f in ${filter//,/ }; do module_exists "$f" || die "rollback: unknown module '$f'"; done
+    fi
+    if ((if_unconfirmed == 1)) && [[ -e $DSI_STATE_DIR/runs/$run/confirmed ]]; then
+        log_info "run $run was confirmed; nothing to revert"
+        return 0
+    fi
+    load_configuration 0 || log_warn "configuration has errors; rollback continues using journalled state"
+    require_root
+    is_dry_run || dsi_lock
+    if ((if_unconfirmed == 0)) && ! confirm "Revert changes from run $run${filter:+ (modules $filter)}?"; then
+        die "aborted"
+    fi
+    state_begin_run "dsi rollback $run ${filter}"
+    state_rollback_run "$run" "$filter"
+    state_end_run success
+    log_ok "rollback of $run complete"
+}
+
+cmd_remove() {
+    ((${#CMD_ARGS[@]} > 0)) || die "remove: name at least one module"
+    load_configuration 0 || log_warn "configuration has errors; removal uses journalled state"
+    require_root
+    local -a mods=()
+    mapfile -t mods < <(module_select "${CMD_ARGS[@]}")
+    confirm "Restore the pre-DSI state for: ${mods[*]}?" || die "aborted"
+    is_dry_run || dsi_lock
+    state_begin_run "dsi remove ${mods[*]}"
+    local i rc=0
+    # Reverse order so dependants are removed before their dependencies.
+    for ((i = ${#mods[@]} - 1; i >= 0; i--)); do
+        log_step "remove ${mods[$i]}"
+        module_exec remove "${mods[$i]}" || rc=1
+    done
+    state_end_run "$([[ $rc == 0 ]] && echo success || echo failed)"
+    return "$rc"
+}
+
+cmd_confirm() {
+    require_root
+    local id st found=0 unit
+    while read -r id st; do
+        [[ -e $DSI_STATE_DIR/runs/$id/revert-scheduled ]] || continue
+        [[ -e $DSI_STATE_DIR/runs/$id/confirmed ]] && continue
+        found=1
+        : >"$DSI_STATE_DIR/runs/$id/confirmed"
+        unit=$(cat "$DSI_STATE_DIR/runs/$id/revert-scheduled")
+        if systemd_running && [[ $unit =~ ^dsi-revert-[A-Za-z0-9-]+$ ]]; then
+            systemctl stop "$unit.timer" "$unit.service" 2>/dev/null || true
+        fi
+        log_ok "confirmed run $id; automatic revert cancelled"
+    done < <(state_list_runs)
+    ((found == 1)) || log_info "nothing awaiting confirmation"
+}
+
+cmd_configure() {
+    # shellcheck source=../lib/interactive.sh
+    source "$DSI_HOME/lib/interactive.sh"
+    config_load_schema "$DSI_HOME/configuration/schema.conf"
+    local outfile="$DSI_ETC_DIR/dsi.conf"
+    if [[ ${CMD_ARGS[0]:-} == --output ]]; then
+        outfile=${CMD_ARGS[1]:?--output needs a file}
+    fi
+    interactive_configure "$outfile"
+}
+
+cmd_wifi_add() {
+    load_configuration
+    require_root
+    exec "$DSI_HOME/modules/networking/wifi-add.sh"
+}
+
+_dsi_on_exit() {
+    local rc=$?
+    if [[ -n ${DSI_RUN_DIR:-} && -f $DSI_RUN_DIR/status ]] && [[ $(cat "$DSI_RUN_DIR/status") == running ]]; then
+        state_end_run failed
+    fi
+    dsi_cleanup_tmp
+    return "$rc"
+}
+
+main() {
+    parse_args "$@"
+    trap _dsi_on_exit EXIT
+    case ${CMD:-} in
+        '') usage; exit 2 ;;
+        version) cmd_version ;;
+        detect) cmd_detect ;;
+        profiles) cmd_profiles ;;
+        modules) cmd_modules ;;
+        config) cmd_config ;;
+        validate) cmd_validate ;;
+        plan) cmd_plan ;;
+        apply) cmd_apply ;;
+        verify) cmd_verify ;;
+        status) cmd_status ;;
+        runs) cmd_runs ;;
+        rollback) cmd_rollback ;;
+        remove) cmd_remove ;;
+        confirm) cmd_confirm ;;
+        configure) cmd_configure ;;
+        wifi-add) cmd_wifi_add ;;
+        *) die "unknown command '$CMD' (see dsi --help)" ;;
+    esac
+}
+
+main "$@"

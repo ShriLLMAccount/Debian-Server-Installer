@@ -1,0 +1,3 @@
+# ShellCheck configuration for this repository.
+external-sources=true
+source-path=SCRIPTDIR

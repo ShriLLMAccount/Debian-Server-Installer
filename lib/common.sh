@@ -1,4 +1,5 @@
 # shellcheck shell=bash
+# shellcheck disable=SC2034  # globals defined here are used by other sourced files
 # Common helpers for the Debian Server Installer (DSI) provisioning engine.
 #
 # This file is sourced. It must not change shell options of the caller.

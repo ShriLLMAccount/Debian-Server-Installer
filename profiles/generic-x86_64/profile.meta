@@ -1,0 +1,4 @@
+# Fallback profile used when no specific profile matches the DMI data.
+PROFILE_NAME=generic-x86_64
+PROFILE_DESCRIPTION="Generic x86-64 laptop or PC (conservative defaults, runtime detection)"
+PROFILE_PRIORITY=0
