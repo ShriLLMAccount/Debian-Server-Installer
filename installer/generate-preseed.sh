@@ -81,7 +81,7 @@ installer_load_config
 d() { printf 'd-i %s\n' "$*"; }
 
 render_preseed() {
-    local disk method recipe iface hash proxy locale lang
+    local disk method recipe iface hash proxy locale lang country
     disk=$(cfg INSTALL_DISK)
     method=$(cfg INSTALL_PARTITION_METHOD)
     recipe=$(cfg INSTALL_PARTITION_RECIPE)
@@ -89,7 +89,15 @@ render_preseed() {
     hash=$(cfg INSTALL_USER_PASSWORD_HASH)
     proxy=$(cfg INSTALL_HTTP_PROXY)
     locale=$(cfg BASE_LOCALE)
-    lang=${locale%%_*}
+    # The installer needs language, country and locale together: preseeding
+    # the language alone makes it ask for the country (critical priority).
+    # C.UTF-8 has neither, so the installer runs in en_US.UTF-8 and the base
+    # module sets C.UTF-8 on the installed system.
+    if [[ $locale =~ ^([a-z]{2,3})_([A-Z]{2})\. ]]; then
+        lang=${BASH_REMATCH[1]} country=${BASH_REMATCH[2]}
+    else
+        locale=en_US.UTF-8 lang=en country=US
+    fi
     if [[ $MODE == vm-test-destructive ]]; then
         disk=/dev/vda
     fi
@@ -109,8 +117,9 @@ EOF
 EOF
     fi
     printf '\n### Localisation\n'
-    d "debian-installer/locale string $locale"
     d "debian-installer/language string $lang"
+    d "debian-installer/country string $country"
+    d "debian-installer/locale string $locale"
     d "keyboard-configuration/xkb-keymap select $(cfg BASE_KEYMAP)"
 
     printf '\n### Network (Wi-Fi credentials are never preseeded; the installer asks)\n'

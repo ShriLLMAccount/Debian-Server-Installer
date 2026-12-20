@@ -104,6 +104,10 @@ setup() {
     grep -q 'passwd/root-login boolean false' "$p"
     grep -q 'netcfg/get_hostname string mbp-server' "$p"
     grep -q 'passwd/username string alice' "$p"
+    # Language, country and locale together, or the installer asks.
+    grep -q 'debian-installer/language string en$' "$p"
+    grep -q 'debian-installer/country string US$' "$p"
+    grep -q 'debian-installer/locale string en_US.UTF-8$' "$p"
     grep -q 'preseed/late_command string sh /cdrom/dsi/repo/installer/d-i/late-command.sh' "$p"
     grep -q 'force-efi-extra-removable boolean true' "$p"
 }

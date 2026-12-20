@@ -207,6 +207,21 @@ s.close()
 PY
 }
 
+# installer_waiting SERIAL_LOG -> 0 if the installer has shown a newt dialog
+# and printed nothing for 5 minutes.
+installer_waiting() {
+    local f=$1 age
+    [[ -f $f ]] || return 1
+    age=$(($(date +%s) - $(stat -c %Y "$f")))
+    ((age >= 300)) && tail -c 4000 "$f" | grep -q '<Tab> moves'
+}
+
+# dialog_title SERIAL_LOG -> the last "[!!] Title" / "[!] Title" line.
+dialog_title() {
+    tail -c 20000 "$1" | sed 's/\x1b\[[0-9;]*[A-Za-z]/\n/g; s/\x1b[()][0B]//g' |
+        grep -o '\[!!*\] [^|]*' | tail -n1 | sed 's/[[:space:]]*$//'
+}
+
 # run_until SECONDS SOCKET SCREENSHOT QEMU... — run QEMU in the foreground of
 # this script until it exits; at the deadline save a screenshot (the guest's
 # VGA screen often shows why a stage hangs) and stop it. Exit 124 on timeout.
@@ -218,6 +233,15 @@ run_until() {
     QEMU_PIDS+=("$pid")
     end=$((SECONDS + limit))
     while kill -0 "$pid" 2>/dev/null; do
+        # An unattended install that shows a dialog and stays on it is
+        # waiting for an answer the preseed did not give: stop early.
+        if [[ -n ${WATCH_DIALOG:-} ]] && installer_waiting "$WATCH_DIALOG"; then
+            DIALOG_TITLE=$(dialog_title "$WATCH_DIALOG")
+            monitor "$sock" quit 2>/dev/null || kill "$pid" 2>/dev/null || true
+            wait "$pid" 2>/dev/null || true
+            say "installer is waiting for input: $DIALOG_TITLE"
+            return 125
+        fi
         if ((SECONDS >= end)); then
             monitor "$sock" "screendump $shot -f png" 2>/dev/null || true
             monitor "$sock" quit 2>/dev/null || kill "$pid" 2>/dev/null || true
@@ -374,8 +398,13 @@ run_firmware() { # run_firmware FIRMWARE
     Q+=(-drive "file=$TEST_ISO,media=cdrom,if=none,id=cd0,readonly=on"
         -device "ide-cd,drive=cd0,bus=ide.0,bootindex=1" -no-reboot)
     say "$fw: installing (limit ${INSTALL_TIMEOUT} min; serial log $dir/serial-install.log)"
-    rc=0
-    run_until "$((INSTALL_TIMEOUT * 60))" "$dir/monitor-install.sock" "$dir/screen-install-timeout.png" "${Q[@]}" || rc=$?
+    rc=0 DIALOG_TITLE=''
+    WATCH_DIALOG=$dir/serial-install.log run_until "$((INSTALL_TIMEOUT * 60))" "$dir/monitor-install.sock" \
+        "$dir/screen-install-timeout.png" "${Q[@]}" || rc=$?
+    if ((rc == 125)); then
+        record "$fw" "unattended installation finished" fail "installer asked: ${DIALOG_TITLE:-unknown question} (preseed gap)"
+        return 1
+    fi
     # Refusals are echoed to the console (ttyS0); "checks passed" lines go to
     # the installer's syslog, checked after boot.
     if grep 'DSI VM GUARD:' "$dir/serial-install.log" | grep -vq 'checks passed'; then
