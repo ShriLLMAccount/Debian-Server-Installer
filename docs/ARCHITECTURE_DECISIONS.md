@@ -318,3 +318,26 @@ auto-revert safety net for remote sessions.
 module failures (two were found by dry runs on fixtures and fixed).
 `tests/unit/runner.bats` asserts that a failing command stops a module and
 that piped writes count as changes.
+
+## ADR-017 — First boot does not hold up multi-user.target
+
+**Context.** A real Debian 13 install in QEMU (BIOS run 5) hung for good in
+the power module: `dsi-firstboot.service` is wanted by multi-user.target,
+so systemd orders the target after it, and `systemctl start tlp.service`
+(ordered after multi-user.target) waited for a job that could only run once
+first boot had finished.
+
+**Decision.**
+- `dsi-firstboot.service` sets `DefaultDependencies=no` and lists the
+  ordering it needs (`After=sysinit.target basic.target
+  network-online.target time-sync.target`, `Conflicts=`/`Before=
+  shutdown.target`). Boot reaches multi-user.target (console login, SSH)
+  while provisioning runs.
+- Blocking systemctl jobs started by DSI (`svc_enable --now`,
+  `svc_disable --now`, `svc_restart`, `svc_reload_or_restart`) have a time
+  limit (`DSI_SVC_JOB_TIMEOUT`, 300 s). On a timeout DSI warns and
+  continues; the job stays queued and `dsi verify` shows the outcome.
+
+**Consequences.** A later ordering cycle can delay a run by minutes but not
+hang it. The administrator can log in during first boot; `dsi status` and
+`journalctl -u dsi-firstboot` show progress.
