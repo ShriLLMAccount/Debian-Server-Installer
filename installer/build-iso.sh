@@ -232,10 +232,21 @@ EOF
         END { if (!inc) print "include dsi.cfg" }' "$WORK/orig/isolinux.cfg" >"$WORK/new/isolinux.cfg"
     maps+=(-map "$WORK/new/isolinux.cfg" /isolinux/isolinux.cfg -map "$WORK/new/dsi.cfg" /isolinux/dsi.cfg)
     changed+=(/isolinux/isolinux.cfg /isolinux/dsi.cfg)
-    # Only one entry may be the menu default.
-    for f in gtk.cfg txt.cfg; do
-        if iso_extract "/isolinux/$f" "$WORK/orig/$f" && grep -q 'menu default' "$WORK/orig/$f"; then
-            grep -v '^[[:space:]]*menu default[[:space:]]*$' "$WORK/orig/$f" >"$WORK/new/$f"
+    # The DSI entry must be the only default and isolinux.cfg the only
+    # timeout. Debian's menu files carry their own: gtk.cfg/drk*.cfg set
+    # "default <label>" (read after dsi.cfg, so it would win) and "menu
+    # default"; spkgtk.cfg sets "timeout 300" + "ontimeout", which auto-starts
+    # the speech-synthesis installer after 30 s. Those lines are commented
+    # out; the speech entry stays available from the menu (hotkey s).
+    mkdir -p "$WORK/orig/isolinux-dir"
+    xorriso -osirrox on -indev "$IN" -extract /isolinux "$WORK/orig/isolinux-dir" >/dev/null 2>&1 ||
+        die "could not extract /isolinux from $IN"
+    for src in "$WORK/orig/isolinux-dir"/*.cfg; do
+        f=${src##*/}
+        [[ $f == isolinux.cfg || $f == dsi.cfg ]] && continue
+        if grep -Eiq '^[[:space:]]*(menu[[:space:]]+default|default|timeout|ontimeout|menu[[:space:]]+autoboot)([[:space:]]|$)' "$src"; then
+            sed -E 's/^([[:space:]]*)((menu[[:space:]]+default|default|timeout|ontimeout|menu[[:space:]]+autoboot)([[:space:]].*)?)$/\1# disabled by DSI: \2/I' \
+                "$src" >"$WORK/new/$f"
             maps+=(-map "$WORK/new/$f" "/isolinux/$f")
             changed+=("/isolinux/$f")
         fi

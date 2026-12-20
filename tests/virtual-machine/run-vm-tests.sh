@@ -181,7 +181,8 @@ qemu_base() { # qemu_base FIRMWARE DIR SSHPORT
     local fw=$1 dir=$2 port=$3
     # shellcheck disable=SC2054  # commas are part of QEMU option values
     Q=(qemu-system-x86_64 -machine q35 -m "$MEM" -smp "$CPUS" "${ACCEL[@]}"
-        -display none -monitor none -serial "file:$dir/serial-$STAGE.log"
+        -display none -serial "file:$dir/serial-$STAGE.log"
+        -monitor "unix:$dir/monitor-$STAGE.sock,server=on,wait=off"
         -drive "file=$dir/disk.qcow2,format=qcow2,if=none,id=hd0,cache=unsafe"
         -device "virtio-blk-pci,drive=hd0,serial=DSI-DISPOSABLE-TEST-DISK,bootindex=2"
         -netdev "user,id=n0,hostfwd=tcp:127.0.0.1:$port-:22"
@@ -190,6 +191,43 @@ qemu_base() { # qemu_base FIRMWARE DIR SSHPORT
         Q+=(-drive "if=pflash,format=raw,readonly=on,file=$OVMF_CODE"
             -drive "if=pflash,format=raw,file=$dir/vars.fd")
     fi
+}
+
+# monitor SOCKET COMMAND — send one command to a QEMU human monitor socket.
+monitor() {
+    python3 -I - "$1" "$2" <<'PY'
+import socket, sys, time
+s = socket.socket(socket.AF_UNIX)
+s.settimeout(10)
+s.connect(sys.argv[1])
+time.sleep(0.3)
+s.sendall(sys.argv[2].encode() + b"\n")
+time.sleep(1.5)
+s.close()
+PY
+}
+
+# run_until SECONDS SOCKET SCREENSHOT QEMU... — run QEMU in the foreground of
+# this script until it exits; at the deadline save a screenshot (the guest's
+# VGA screen often shows why a stage hangs) and stop it. Exit 124 on timeout.
+run_until() {
+    local limit=$1 sock=$2 shot=$3 pid end
+    shift 3
+    "$@" &
+    pid=$!
+    QEMU_PIDS+=("$pid")
+    end=$((SECONDS + limit))
+    while kill -0 "$pid" 2>/dev/null; do
+        if ((SECONDS >= end)); then
+            monitor "$sock" "screendump $shot -f png" 2>/dev/null || true
+            monitor "$sock" quit 2>/dev/null || kill "$pid" 2>/dev/null || true
+            wait "$pid" 2>/dev/null || true
+            say "timeout; screenshot: $shot"
+            return 124
+        fi
+        sleep 5
+    done
+    wait "$pid"
 }
 
 SSH_OPTS=()
@@ -337,7 +375,7 @@ run_firmware() { # run_firmware FIRMWARE
         -device "ide-cd,drive=cd0,bus=ide.0,bootindex=1" -no-reboot)
     say "$fw: installing (limit ${INSTALL_TIMEOUT} min; serial log $dir/serial-install.log)"
     rc=0
-    timeout "${INSTALL_TIMEOUT}m" "${Q[@]}" || rc=$?
+    run_until "$((INSTALL_TIMEOUT * 60))" "$dir/monitor-install.sock" "$dir/screen-install-timeout.png" "${Q[@]}" || rc=$?
     # Refusals are echoed to the console (ttyS0); "checks passed" lines go to
     # the installer's syslog, checked after boot.
     if grep 'DSI VM GUARD:' "$dir/serial-install.log" | grep -vq 'checks passed'; then
@@ -356,7 +394,8 @@ run_firmware() { # run_firmware FIRMWARE
     QEMU_PIDS+=("$!")
     say "$fw: booting the installed system (SSH on 127.0.0.1:$port)"
     if ! wait_ssh "$BOOT_TIMEOUT"; then
-        record "$fw" "installed system reachable over SSH" fail "timeout; see $dir/serial-boot.log"
+        monitor "$dir/monitor-boot.sock" "screendump $dir/screen-boot-timeout.png -f png" 2>/dev/null || true
+        record "$fw" "installed system reachable over SSH" fail "timeout; see $dir/serial-boot.log, $dir/screen-boot-timeout.png"
         return 1
     fi
     record "$fw" "installed system reachable over SSH" pass

@@ -42,6 +42,18 @@ menu title Debian GNU/Linux installer menu (BIOS mode)
 include stdmenu.cfg
 include gtk.cfg
 include txt.cfg
+include spkgtk.cfg
+EOF
+# As on Debian 13 media: the speech-synthesis entry auto-starts after 30 s.
+cat >"$t/isolinux/spkgtk.cfg" <<'EOF'
+label installspk
+	menu label Install with ^speech synthesis
+	kernel /install.amd/vmlinuz
+	append vga=788 initrd=/install.amd/gtk/initrd.gz speakup.synth=soft --- quiet
+# timeout to speech-enabled install
+timeout 300
+ontimeout /install.amd/vmlinuz vga=788 initrd=/install.amd/gtk/initrd.gz speakup.synth=soft --- quiet
+menu autoboot Press a key, otherwise speech synthesis will be started in # second{,s}...
 EOF
 printf 'menu background splash.png\n' >"$t/isolinux/stdmenu.cfg"
 cat >"$t/isolinux/gtk.cfg" <<'EOF'

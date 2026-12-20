@@ -79,8 +79,18 @@ setup() {
     grep -q 'include dsi.cfg' "$D/dsi/isolinux/isolinux.cfg"
     grep -q 'menu default' "$D/dsi/isolinux/dsi.cfg"
     grep -q 'initrd=/install.amd/initrd.gz,/install.amd/initrd-dsi.gz' "$D/dsi/isolinux/dsi.cfg"
-    run grep -c 'menu default' "$D/dsi/isolinux/gtk.cfg"
-    [[ $output == 0 ]]
+    # No other file may set a default, a timeout or an automatic boot
+    # (Debian's gtk.cfg "default installgui" and spkgtk.cfg "ontimeout"
+    # would otherwise win over dsi.cfg).
+    for f in "$D"/dsi/isolinux/*.cfg; do
+        [[ ${f##*/} == isolinux.cfg || ${f##*/} == dsi.cfg ]] && continue
+        refute_grep -E '^[[:space:]]*(menu[[:space:]]+default|default|timeout|ontimeout|menu[[:space:]]+autoboot)([[:space:]]|$)' "$f"
+    done
+    grep -q '# disabled by DSI: default installgui' "$D/dsi/isolinux/gtk.cfg"
+    grep -q '# disabled by DSI: ontimeout' "$D/dsi/isolinux/spkgtk.cfg"
+    grep -q 'label installspk' "$D/dsi/isolinux/spkgtk.cfg"
+    # Interactive media wait for the operator.
+    grep -qx 'timeout 0' "$D/dsi/isolinux/isolinux.cfg"
 }
 
 @test "interactive preseed never confirms partitioning and never sets a password" {
@@ -140,6 +150,12 @@ setup() {
     grep -qx 'set timeout=3' "$D/dsi-vm-test/boot/grub/grub.cfg"
     grep -q 'console=ttyS0,115200n8' "$D/dsi-vm-test/boot/grub/grub.cfg"
     grep -q 'priority=critical' "$D/dsi-vm-test/isolinux/dsi.cfg"
+    # BIOS: boots the DSI entry after 3 s; nothing else can take over.
+    grep -qx 'timeout 30' "$D/dsi-vm-test/isolinux/isolinux.cfg"
+    for f in "$D"/dsi-vm-test/isolinux/*.cfg; do
+        [[ ${f##*/} == isolinux.cfg || ${f##*/} == dsi.cfg ]] && continue
+        refute_grep -E '^[[:space:]]*(menu[[:space:]]+default|default|timeout|ontimeout|menu[[:space:]]+autoboot)([[:space:]]|$)' "$f"
+    done
 }
 
 # ---- build refusals -------------------------------------------------------
