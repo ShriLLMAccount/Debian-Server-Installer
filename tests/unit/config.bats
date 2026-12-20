@@ -183,3 +183,15 @@ parse() { # parse LINE -> rc, _CFG_KEY, _CFG_VAL
     run load_configuration
     [[ $status == 0 ]]
 }
+
+@test "numeric values are stored in canonical decimal after validation" {
+    # nftables reads "022" as octal 18 while sshd reads 22: a leading zero
+    # must never reach the rendered configuration (lock-out risk).
+    OPT_SETS=(BASE_HOSTNAME=h BASE_ADMIN_USER=u SSH_PORT=022 "FIREWALL_ALLOW_TCP_PORTS=08080 0443-0445"
+        FIREWALL_CONFIRM_TIMEOUT=0180 INSTALL_HTTP_PROXY=http://proxy:03142)
+    load_configuration
+    [[ $(cfg SSH_PORT) == 22 ]]
+    [[ $(cfg FIREWALL_ALLOW_TCP_PORTS) == "8080 443-445" ]]
+    [[ $(cfg FIREWALL_CONFIRM_TIMEOUT) == 180 ]]
+    [[ $(cfg INSTALL_HTTP_PROXY) == http://proxy:3142 ]]
+}

@@ -57,6 +57,12 @@ bad() {
     bad cidr_list "" 10.0.0.0/33 300.1.1.1 fd00::/129 1::2::3 '10.0.0.0/8;' abc "10.0.0.0/8 any"
 }
 
+@test "IPv6: group count and '::' are checked; zone ids and leading-zero octets refused" {
+    ok cidr_list :: ::/0 1:: 1:2:3:4:5:6:7:8 1:2:3:4:5:6:7:: ::1:2:3:4:5:6:7 fe80::/10 0.0.0.0/0
+    bad cidr_list 1:2:3:4:5:6:7:8:9/64 :::/8 :1:: 1: 1:2:3:4:5:6:7 12345::1 fe80::1%eth0 \
+        ::ffff:1.2.3.4 1.2.3.04/32 010.0.0.0/8 10.0.0.0/08
+}
+
 @test "ports and port lists" {
     ok port 1 22 65535
     bad port 0 65536 -1 22a ""
@@ -67,6 +73,19 @@ bad() {
 @test "integers: range-checked, leading zeros are decimal" {
     ok int:1:10 1 08 10
     bad int:1:10 0 11 -1 1e3 9999999999 " 5" ""
+}
+
+@test "canonical form: numbers in plain decimal, other types unchanged" {
+    [[ $(validate_canonical port 022) == 22 ]]
+    [[ $(validate_canonical port 0080) == 80 ]]
+    [[ $(validate_canonical int:-1:60 -01) == -1 ]]
+    [[ $(validate_canonical int:0:99 000) == 0 ]]
+    [[ $(validate_canonical portlist "08080 0443 01000-02000") == "8080 443 1000-2000" ]]
+    [[ $(validate_canonical portlist "") == "" ]]
+    [[ $(validate_canonical proxy_url http://proxy:08080/) == http://proxy:8080/ ]]
+    [[ $(validate_canonical proxy_url "http://[fd00::1]:03128") == "http://[fd00::1]:3128" ]]
+    [[ $(validate_canonical proxy_url http://proxy.lan/) == http://proxy.lan/ ]]
+    [[ $(validate_canonical hostname srv01) == srv01 ]]
 }
 
 @test "booleans: exactly true or false" {

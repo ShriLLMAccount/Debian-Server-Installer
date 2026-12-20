@@ -137,7 +137,13 @@ config_validate() {
     for k in "${DSI_SCHEMA_KEYS[@]}"; do
         if ! validate_type "${DSI_SCHEMA_TYPE[$k]}" "${DSI_CFG[$k]}"; then
             DSI_CFG_ERRORS+=("$k='${DSI_CFG[$k]}' (from ${DSI_CFG_SRC[$k]}): $VALIDATE_ERR")
+            continue
         fi
+        case ${DSI_SCHEMA_TYPE[$k]} in
+            int:* | port | portlist | proxy_url)
+                DSI_CFG[$k]=$(validate_canonical "${DSI_SCHEMA_TYPE[$k]}" "${DSI_CFG[$k]}")
+                ;;
+        esac
     done
     config_validate_cross
     ((${#DSI_CFG_ERRORS[@]} == 0))

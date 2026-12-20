@@ -163,22 +163,45 @@ v_disk() {
     _verr "must be 'auto' or a whole-disk path such as /dev/sda, /dev/nvme0n1, /dev/disk/by-id/..."
 }
 
+# Dotted-quad IPv4. Octets with leading zeros are refused: inet_aton reads
+# them as octal, inet_pton rejects them.
 _v_ipv4() {
     local ip=$1 o
     [[ $ip =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || return 1
     local IFS='.'
     for o in $ip; do
+        [[ $o == 0 || $o != 0* ]] || return 1
         ((10#$o <= 255)) || return 1
     done
     return 0
 }
 
+# IPv6 in standard notation: eight groups of 1-4 hex digits, or fewer with
+# exactly one "::". Zone indexes and embedded IPv4 are not accepted.
 _v_ipv6() {
-    local ip=$1
-    [[ $ip =~ ^[0-9A-Fa-f:]{2,39}$ && $ip == *:* ]] || return 1
-    # At most one "::".
-    local rest=${ip#*::}
-    [[ $rest == "$ip" || $rest != *::* ]]
+    local ip=$1 part g n=0
+    local -a groups
+    [[ $ip =~ ^[0-9A-Fa-f:]{2,39}$ ]] || return 1
+    if [[ $ip == *::* ]]; then
+        [[ ${ip#*::} != *::* ]] || return 1
+        for part in "${ip%%::*}" "${ip#*::}"; do
+            [[ -n $part ]] || continue
+            [[ $part != :* && $part != *: ]] || return 1
+            IFS=: read -ra groups <<<"$part"
+            for g in "${groups[@]}"; do
+                [[ $g =~ ^[0-9A-Fa-f]{1,4}$ ]] || return 1
+                n=$((n + 1))
+            done
+        done
+        ((n <= 7))
+    else
+        [[ $ip != :* && $ip != *: ]] || return 1
+        IFS=: read -ra groups <<<"$ip"
+        ((${#groups[@]} == 8)) || return 1
+        for g in "${groups[@]}"; do
+            [[ $g =~ ^[0-9A-Fa-f]{1,4}$ ]] || return 1
+        done
+    fi
 }
 
 # Single IPv4/IPv6 address or CIDR.
@@ -187,7 +210,7 @@ v_cidr() {
     if [[ $v == */* ]]; then
         addr=${v%/*}
         pfx=${v#*/}
-        [[ $pfx =~ ^[0-9]{1,3}$ ]] || {
+        [[ $pfx =~ ^(0|[1-9][0-9]{0,2})$ ]] || {
             _verr "invalid prefix length in '$v'"
             return 1
         }
@@ -404,5 +427,38 @@ validate_type() {
         *)
             _verr "unknown schema type '$type'"
             ;;
+    esac
+}
+
+# Canonical form of a value that already passed validate_type. Numbers are
+# rewritten in plain decimal: consumers disagree about leading zeros (sshd
+# reads "022" as 22, nftables as octal 18), so a port written with a leading
+# zero must never reach them as typed. Other types are returned unchanged.
+#   validate_canonical TYPE VALUE
+validate_canonical() {
+    local type=$1 v=$2 p out='' sep=''
+    case $type in
+        int:* | port)
+            if [[ $v == -* ]]; then printf '%d' "$((-10#${v#-}))"; else printf '%d' "$((10#$v))"; fi
+            ;;
+        portlist)
+            for p in $v; do
+                if [[ $p =~ ^([0-9]+)-([0-9]+)$ ]]; then
+                    p="$((10#${BASH_REMATCH[1]}))-$((10#${BASH_REMATCH[2]}))"
+                else
+                    p=$((10#$p))
+                fi
+                out+="$sep$p" sep=' '
+            done
+            printf '%s' "$out"
+            ;;
+        proxy_url)
+            if [[ $v =~ ^(http://([a-z0-9.-]+|\[[0-9a-fA-F:]+\])):([0-9]{1,5})(/?)$ ]]; then
+                printf '%s:%d%s' "${BASH_REMATCH[1]}" "$((10#${BASH_REMATCH[3]}))" "${BASH_REMATCH[4]}"
+            else
+                printf '%s' "$v"
+            fi
+            ;;
+        *) printf '%s' "$v" ;;
     esac
 }

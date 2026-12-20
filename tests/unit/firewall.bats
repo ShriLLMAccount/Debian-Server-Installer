@@ -64,3 +64,13 @@ nft_check() {
     refute_grep 'flush ruleset' "$BATS_TEST_TMPDIR/rules.nft"
     [[ $(grep -c '^table inet dsi_filter' "$BATS_TEST_TMPDIR/rules.nft") == 2 ]]
 }
+
+@test "an SSH port written with a leading zero opens the port sshd listens on" {
+    # Regression: nft parses "022" as octal (port 18) while sshd parses 22.
+    render SSH_PORT=022
+    nft_check
+    grep -q 'tcp dport 22 accept' "$BATS_TEST_TMPDIR/rules.nft"
+    refute_grep 'dport 0' "$BATS_TEST_TMPDIR/rules.nft"
+    # Compare the bytecode nft generates with that of a plain "22" rule.
+    nft --debug=netlink -c -f "$BATS_TEST_TMPDIR/rules.nft" 2>&1 | grep -q 'cmp eq reg 1 0x00001600'
+}
