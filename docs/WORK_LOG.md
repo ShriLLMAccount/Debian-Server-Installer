@@ -379,3 +379,33 @@ run-module processes, `installer/write-usb.sh`, `late-command.sh`.
 **Tests:** 8 new bats tests (4 runner, 4 ssh); each new runner/ssh test
 was run against the old code and failed there. Fast tier PASS; container
 tier 11/11.
+
+## 2026-12-20 07:55 — Audit round 1 (continued); BIOS runs 4 and 5
+
+**Bug 21 (safety, commit 84a3e51):** validation accepted `SSH_PORT=022`
+as decimal (by design since bug 7) but the value was rendered as typed:
+`nft --debug=netlink` shows `tcp dport 022` compiles to port 18, while
+sshd reads `Port 022` as 22, so SSH would be firewalled off (no revert on
+first boot or local runs). int/port/portlist/proxy_url values are now
+stored in canonical decimal after validation. Regression tests in
+validate.bats, config.bats and firewall.bats (nft bytecode compared);
+both fail on the old code.
+
+**Bug 22 (same commit):** `_v_ipv6` accepted nine groups and `:::`; now
+a real group/`::` parser (0 mismatches against Python's `ipaddress` on
+2,812 generated strings). Leading-zero IPv4 octets and prefixes refused.
+
+**BIOS run 4:** guard, partitioning and base system passed; "[!!] Select
+and install software" failed. The relay log showed 403 "unsafe path" for
+every security update whose name APT percent-encodes (`%2b`, `%7e`).
+**Bug 23 (commit b747f1e):** relay now accepts `%XX`, checks the decoded
+path (encoded traversal/double encoding refused), forwards as sent and
+caches by decoded name. **Bug 24 (commit 797a8e8):** the harness never
+flagged the dialog: d-i's screen redraws a clock every minute, so the
+log's mtime never aged; detection now tracks normalised output size.
+
+**CI:** run for b747f1e failed (new relay test read the cache before the
+relay thread renamed it into place). Fixed in c3138d4 and verified by
+injecting a 0.3 s delay before the rename (old assertions fail, new pass).
+
+**BIOS run 5** started 07:52 with all fixes.

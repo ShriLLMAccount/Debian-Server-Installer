@@ -95,3 +95,13 @@ Bugs found by the test tiers before the first release candidate:
 19. After a rollback or remove with SSH socket activation, `ssh.socket` was
     not restarted, so a restored port applied only after a reboot (audit).
 20. `dsi wifi-add` exited silently if `wpa_passphrase` failed (audit).
+21. **Safety:** numbers written with a leading zero were accepted as decimal
+    but rendered as typed; nftables reads `tcp dport 022` as octal (port
+    18) while sshd reads 22, so `SSH_PORT=022` would firewall SSH off.
+    Numeric settings are now stored in canonical decimal (audit).
+22. Malformed IPv6 addresses (nine groups, `:::`) passed validation, and
+    IPv4 octets or prefix lengths with leading zeros were accepted (audit).
+23. The VM test relay refused APT's percent-encoded package names, so the
+    installer's security-update step failed (found by a real VM install).
+24. The VM harness could not detect a waiting installer dialog because the
+    installer's status-line clock kept the serial log "active".
