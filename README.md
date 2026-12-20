@@ -5,15 +5,30 @@ from a fresh unattended installation or by provisioning an existing Debian 13
 system. One engine serves both paths. It is modular, idempotent and supports
 dry runs. Every change is journalled and can be rolled back.
 
-> **Status: 0.9.0-rc1, release-candidate development. Not production-ready.**
-> The automated test tiers pass (static, unit, Debian 13 container, ISO
-> remastering), and a real unattended Debian 13 installation with first-boot
-> provisioning passes in QEMU with UEFI and BIOS firmware (see
+> **Status: Potentially ready for physical validation — VM-tested, physical hardware untested. Not approved for production deployment.**
+>
+> Version 0.9.0-rc1. The automated test tiers pass (static, unit, Debian 13
+> container, ISO remastering), and a real unattended Debian 13 installation
+> with first-boot provisioning passes in QEMU with UEFI (35/35 checks) and
+> BIOS (34/35; the failure was a harness defect, since fixed) firmware (see
 > [`docs/TEST_RESULTS.md`](docs/TEST_RESULTS.md)). Summary:
-> [`docs/RC_REPORT.md`](docs/RC_REPORT.md). Nothing has been validated
-> on physical hardware yet: work through
-> [`docs/HARDWARE_VALIDATION_REQUIRED.md`](docs/HARDWARE_VALIDATION_REQUIRED.md)
-> before relying on a machine.
+> [`docs/RC_REPORT.md`](docs/RC_REPORT.md).
+>
+> **Project closed out on 2026-12-20 and retained for future use**, as a
+> disaster-recovery and provisioning tool for future x86-64 machines. It is
+> not actively deployed.
+>
+> - No physical laptop installation has been attempted.
+> - Battery, cooling, GPU and power-management functions are hardware
+>   specific and need physical validation
+>   ([`docs/HARDWARE_VALIDATION_REQUIRED.md`](docs/HARDWARE_VALIDATION_REQUIRED.md)).
+> - Do not deploy DSI merely to replace a working operating system.
+> - Any future deployment needs current backups, operator review of the
+>   configuration and explicit confirmation before any disk is modified.
+> - Independent external auditing is deferred; the two audit rounds so far
+>   were done by the development agent.
+>
+> To resume development, start with [`docs/HANDOFF.md`](docs/HANDOFF.md).
 
 ## What it does
 

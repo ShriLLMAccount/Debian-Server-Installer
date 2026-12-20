@@ -768,3 +768,13 @@ README updated.
 steps PASS, including the new ShellCheck-on-bats step; bats 190 ok
 (unit 138, ISO 41, container 11), 0 failed, 0 skipped; pytest 128 passed.
 
+## 2026-12-20 — project closeout (documentation only)
+
+The owner closed the assignment: their MacBook Pro keeps its working Debian
+installation, and DSI is retained for future use (disaster recovery and
+provisioning of future x86-64 machines), not actively deployed. README,
+PROJECT_STATUS, RC_REPORT, HANDOFF and HARDWARE_VALIDATION_REQUIRED now
+carry the status "Potentially ready for physical validation — VM-tested,
+physical hardware untested. Not approved for production deployment." and
+the closeout conditions. No code changed and no tests were re-run; the
+results above stand. No physical machine was accessed.

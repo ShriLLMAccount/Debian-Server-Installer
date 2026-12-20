@@ -1,5 +1,10 @@
 # Hardware validation required
 
+_Project status (2026-12-20): potentially ready for physical validation —
+VM-tested, physical hardware untested. Not approved for production
+deployment. Use this checklist only on a spare machine or one whose data is
+backed up; do not reinstall a working system merely to validate DSI._
+
 Nothing in this repository has been validated on physical hardware by the
 development agent. Everything below was tested only in containers, QEMU
 virtual machines or against simulated `/sys` trees (see

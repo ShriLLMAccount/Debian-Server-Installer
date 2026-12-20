@@ -3,7 +3,9 @@
 _Date: 2026-12-20. Branch `claude/eager-dirac-eq2uvr`. Written by the
 development agent for the repository owner._
 
-**Verdict: release candidate for hardware validation. Not production-ready.**
+**Status: Potentially ready for physical validation — VM-tested, physical hardware untested. Not approved for production deployment.**
+
+**Verdict: release candidate for hardware validation.**
 The static, unit, ISO and container tiers pass, locally and on GitHub
 Actions. A real unattended Debian 13 installation with first-boot provisioning
 passed in QEMU with UEFI firmware (35 of 35 checks) and with BIOS firmware
@@ -17,6 +19,28 @@ Test tiers used below (ADR-014): **static**, **unit** (mocked commands and
 simulated `/sys`), **container** (real Debian 13 userland in Docker, no
 systemd as PID 1), **vm-debian** (real Debian installer and systemd in
 QEMU, emulated CPU, disposable disk), **physical** (not executed).
+
+## 0. Project closeout (2026-12-20)
+
+Development has stopped for the foreseeable future. The owner's existing
+MacBook Pro runs a working Debian installation, which will not be put at risk
+to validate this project. DSI is retained as a potential disaster-recovery
+and provisioning tool for future x86-64 machines, not actively deployed.
+
+- No physical laptop installation has been attempted. The results below come
+  from the static, unit, container, ISO and QEMU tiers, and stand as
+  recorded.
+- Hardware-specific battery, cooling (mbpfan), GPU and power-management
+  functions need physical validation
+  ([HARDWARE_VALIDATION_REQUIRED.md](HARDWARE_VALIDATION_REQUIRED.md)); the
+  QEMU guest exposed no RAPL, hwmon, fan or battery interfaces.
+- DSI must not be deployed merely to replace a functioning operating system.
+- Any future deployment requires current backups, operator review of the
+  configuration and generated preseed, and explicit confirmation before any
+  disk is modified.
+- Independent external auditing is deferred. Both audit rounds (section 5)
+  were carried out by the development agent.
+- Not approved for production deployment.
 
 ## 1. What works
 

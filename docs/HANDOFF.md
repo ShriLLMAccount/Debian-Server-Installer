@@ -2,6 +2,29 @@
 
 _Last updated: 2026-12-20 (development agent, branch `claude/eager-dirac-eq2uvr`)_
 
+**Status: Potentially ready for physical validation — VM-tested, physical hardware untested. Not approved for production deployment.**
+
+## Project closeout (2026-12-20)
+
+The owner closed the assignment on 2026-12-20. Their MacBook Pro runs a
+working Debian installation and will not be reinstalled just to validate
+DSI. The project is **retained for future use** (disaster recovery and
+provisioning of future x86-64 machines), **not actively deployed**.
+
+- No physical laptop installation has been attempted.
+- Hardware-specific battery, cooling, GPU and power-management functions
+  require physical validation: `HARDWARE_VALIDATION_REQUIRED.md` is the
+  checklist, kept unchanged.
+- The installer must not be deployed merely to replace a functioning
+  operating system.
+- Any future deployment requires current backups, operator review of the
+  configuration and generated preseed, and explicit operator confirmation
+  before any disk is modified.
+- Independent external auditing remains deferred (both audit rounds were by
+  the development agent).
+- Test, QEMU and audit results are unchanged: `TEST_RESULTS.md`,
+  `RC_REPORT.md`, `KNOWN_ISSUES.md`, `CHANGELOG.md`.
+
 ## Current state in one paragraph
 
 The provisioning engine (`bin/dsi`, `lib/`, 14 modules, 4 hardware profiles),
@@ -15,7 +38,7 @@ hardening, automatic revert and reboot checks (run 5); first-boot
 provisioning deadlocked there (bug 29, fixed) and completed in run 6 (34
 of 35 checks; the failure was a harness defect, bug 41). UEFI run 7 passed
 all 35 checks. `docs/TEST_RESULTS.md` has the current
-results. Nothing has run on physical hardware. **Not production-ready.**
+results. Nothing has run on physical hardware.
 
 ## How to resume
 
@@ -37,7 +60,13 @@ results. Nothing has run on physical hardware. **Not production-ready.**
      `networking`). Not read line by line in either round: the `power` and
      `diagnostics` modules and `installer/generate-preseed.sh`.
    - `docs/RC_REPORT.md` is complete for 0.9.0-rc1. Next is physical
-     validation by the owner (`HARDWARE_VALIDATION_REQUIRED.md`).
+     validation by the owner (`HARDWARE_VALIDATION_REQUIRED.md`), only on a
+     spare machine or one whose data is backed up, never to replace a
+     working installation without need.
+5. After a long pause, check that the Debian 13 point release the QEMU tier
+   uses (13.8.0, `tests/virtual-machine/README.md`) is still current, then
+   run `scripts/run-tests.sh` to confirm the toolchain; a QEMU run is
+   optional.
 
 ## Environment notes for the next agent
 

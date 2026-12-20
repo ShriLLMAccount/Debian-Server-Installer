@@ -2,8 +2,19 @@
 
 _Last updated: 2026-12-20_
 
-**Overall:** release-candidate development. Automated tiers pass; real
-hardware is untested. **Not production-ready.**
+**Status: Potentially ready for physical validation — VM-tested, physical hardware untested. Not approved for production deployment.**
+
+**Overall (0.9.0-rc1):** automated tiers pass, and an unattended Debian 13
+installation with first-boot provisioning passes in QEMU (UEFI 35/35, BIOS
+34/35 with the failure a harness defect, since fixed). No physical laptop
+installation has been attempted.
+
+**Closed out on 2026-12-20; retained for future use, not actively deployed.**
+See "Project closeout" in [`HANDOFF.md`](HANDOFF.md) for the conditions on
+any future deployment and how to resume. Battery, cooling, GPU and
+power-management functions need physical validation
+([`HARDWARE_VALIDATION_REQUIRED.md`](HARDWARE_VALIDATION_REQUIRED.md)).
+Independent external auditing is deferred.
 
 Test tiers (ADR-014): `static`, `unit-mocked`, `container`, `vm-debian`
 (QEMU, real Debian installer), `physical`. Details in `TEST_RESULTS.md`.
