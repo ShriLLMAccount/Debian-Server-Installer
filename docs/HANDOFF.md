@@ -12,8 +12,9 @@ QEMU are implemented and committed. Static, unit, ISO-remaster and container
 tests pass locally and on GitHub Actions. A real unattended Debian 13.8
 installation in QEMU (BIOS) passed the installer, SSH, sshd/firewall
 hardening, automatic revert and reboot checks (run 5); first-boot
-provisioning deadlocked there (bug 29, fixed) and is being re-tested in
-run 6; UEFI has not been run yet. `docs/TEST_RESULTS.md` has the current
+provisioning deadlocked there (bug 29, fixed) and completed in run 6 (34
+of 35 checks; the failure was a harness defect, bug 41). A UEFI run (7) is
+in progress. `docs/TEST_RESULTS.md` has the current
 results. Nothing has run on physical hardware. **Not production-ready.**
 
 ## How to resume
@@ -25,10 +26,13 @@ results. Nothing has run on physical hardware. **Not production-ready.**
 3. `scripts/run-tests.sh` (fast) must pass before and after any change;
    `scripts/run-tests.sh --integration` adds the ISO and container tiers.
 4. Open work, in order:
-   - QEMU tier: confirm first boot completes (BIOS run 6), then a UEFI run
-     (`--firmware uefi`). Each run takes 60–90 min under TCG; a background
-     task in this sandbox is stopped after 2 hours, so start one run at a
-     time and record results in `TEST_RESULTS.md`.
+   - QEMU tier: BIOS passes (run 6). Record the UEFI run (7) in
+     `TEST_RESULTS.md` and `RC_REPORT.md` section 2a; if it did not finish,
+     re-run `--firmware uefi`. Each run takes about 55–70 min under TCG; a
+     background task in this sandbox is stopped after 2 hours, so run one
+     at a time. **Do not edit `run-vm-tests.sh` while a run is executing**:
+     bash reads the script as it goes, and run 6 ended with a spurious
+     "p: unbound variable" after such an edit.
    - Audit round 2 is done (bugs 32–40; `WORK_LOG.md` lists the areas and
      what was found, including `write-usb.sh`, `wifi-add.sh` and
      `networking`). Not read line by line in either round: the `power` and

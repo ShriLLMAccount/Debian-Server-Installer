@@ -59,8 +59,22 @@ All counts are from runs on 2026-12-20; `TEST_RESULTS.md` has the detail.
 
 ### 2a. QEMU results after the first-boot fix
 
-_Pending: BIOS run 6 is in progress at the time of writing; this section is
-updated with its result._
+**BIOS, run 6** (medium from commit 8a4a3cd, which has the first-boot fix):
+34 of 35 checks passed. Unattended installation (40 min under emulation),
+then **first-boot provisioning completed** in about 5 minutes with every
+module, including `power` where run 5 had deadlocked. After it: systemd
+reports running, `dsi verify` passes, sshd allows keys only, the firewall
+table is loaded with policy drop, Tailscale is not joined, a re-apply over
+SSH changes nothing, an unconfirmed firewall change made over SSH is
+reverted after the timeout with SSH still reachable, `dsi confirm` keeps a
+change, and after a reboot SSH, the firewall, `dsi verify`, the lid policy
+and systemd are fine and first boot does not repeat. The one failed check
+was a harness defect (it matched sudo's log of its own command; bug 41):
+the guest had no stress-ng process and an empty thermal directory, and the
+corrected check passed on the live guest.
+
+**UEFI, run 7:** in progress at the time of writing (medium from a569fb3,
+all fixes through bug 41).
 
 ## 3. What was only simulated
 

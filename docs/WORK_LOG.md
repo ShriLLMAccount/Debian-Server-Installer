@@ -728,3 +728,21 @@ command failed 3/3 and the new one passed 3/3; with a `logger` line
 "stress-ng: info: ..." written as a positive control, the new check
 fails as it should.
 
+## 2026-12-20 23:00 — BIOS run 6 complete; UEFI run 7 started
+
+Run 6 result: 35 checks, 34 pass, 1 fail (bug 41, harness; see previous
+entry). After its last check the harness printed
+"line 479: p: unbound variable" instead of its summary. Cause: I had
+edited `run-vm-tests.sh` (bug 41 fix, +169 bytes) while the run was
+executing it; bash reads a script incrementally, and at the byte offset
+where the old file's final loop ended the new file has
+`kill "$p" 2>/dev/null || true` (checked by comparing both versions), run
+at top level with `p` unset. Not a harness defect; the results file was
+complete. Logs archived in the sandbox; the work directory (test key,
+generated sudo password, disk) deleted after checking the archive holds
+neither.
+
+UEFI run 7 started 20:55 from a569fb3 (all fixes through bug 41) with
+`--install-timeout 85 --boot-timeout 40`. The harness is not edited until
+it finishes.
+
