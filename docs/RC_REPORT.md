@@ -4,8 +4,10 @@ _Date: 2026-12-20. Branch `claude/eager-dirac-eq2uvr`. Written by the
 development agent for the repository owner._
 
 **Verdict: release candidate for hardware validation. Not production-ready.**
-Every automated tier passes, and a real Debian 13 installation has run in
-QEMU. Nothing has run on a physical laptop. The decision to rely on DSI for
+The static, unit, ISO and container tiers pass, locally and on GitHub
+Actions. A real Debian 13 installation with first-boot provisioning passed
+in QEMU (BIOS); its one failed check was a defect of the test harness, since
+fixed. Nothing has run on a physical laptop. The decision to rely on DSI for
 a machine should follow the checklist in
 [HARDWARE_VALIDATION_REQUIRED.md](HARDWARE_VALIDATION_REQUIRED.md) on that
 machine, not this report.
@@ -23,14 +25,14 @@ QEMU, emulated CPU, disposable disk), **physical** (not executed).
 | Existing installation (pathway B) | `dsi plan / apply / verify / status / runs / rollback / remove / confirm / configure / detect`; config file or interactive wizard; single modules; dry run; journal and backups per run; idempotent re-runs. | container; vm-debian for apply, verify, revert |
 | Hardware detection | DMI, firmware type, CPU and frequency driver, Turbo interface, RAPL domains, hwmon, Apple SMC fans, batteries and thresholds, AC, GPUs, kernel lockdown; profile chosen by DMI with a generic fallback. | unit, container (simulated machines) |
 | Remote administration | SSH key install, password login off only once a key exists, sshd checked with `sshd -t`; nftables in its own table that always admits SSH; automatic revert of SSH/firewall changes made over SSH unless `dsi confirm`; Tailscale installed only on request and never joined. | vm-debian |
-| Headless operation | Lid and power-key policy, sleep targets masked, console blanking. Thermal protection untouched. | container; lid policy vm-debian |
-| Power | TLP or DSI's own CPU policy unit (one owner per tunable), Turbo policy, PCIe runtime PM, PowerTOP diagnostics only. | container |
+| Headless operation | Lid and power-key policy, sleep targets masked, console blanking. Thermal protection untouched. | vm-debian (generic profile: applied at first boot, verified, lid policy after reboot) |
+| Power | TLP or DSI's own CPU policy unit (one owner per tunable), Turbo policy, PCIe runtime PM, PowerTOP diagnostics only. | vm-debian (TLP path, generic profile); native CPU unit: container |
 | Cooling | mbpfan on Apple hardware with the profile's fan values, validated against the fans' range. | unit, container |
 | Battery | Kernel charge thresholds; Apple SMC charge limit via the vendored, pinned helper, opt-in and off by default. | container (thresholds, simulated sysfs); unit (SMC path, simulated device) |
 | GPU | Optional dGPU power-down on the MacBook, off by default, refused while the dGPU is in use. | unit |
-| Monitoring | Snapshots (temperatures, fans, battery, memory, disks, SMART), RAPL logger with 1-minute records and daily/weekly/monthly summaries, smartd. | unit, container |
+| Monitoring | Snapshots (temperatures, fans, battery, memory, disks, SMART), RAPL logger with 1-minute records and daily/weekly/monthly summaries, smartd. | vm-debian (installed and verified); sensor and RAPL data paths: unit, container |
 | Thermal test | Operator-run stress-ng test with CPU and battery cut-offs, sensor and AC checks. Never started by provisioning. | unit (a real stress-ng worker against simulated sensors) |
-| Updates | unattended-upgrades limited to Debian-Security; no release upgrades, no new kernels. | unit (real `apt-config` parser), container |
+| Updates | unattended-upgrades limited to Debian-Security; no release upgrades, no new kernels. | vm-debian (installed and verified; the origins fix of bug 32 came after the run-6 medium, so it is checked by unit tests with the real `apt-config` parser) |
 | Containers | Docker Engine and Compose from Debian (or Docker CE, opt-in); no workloads. Off by default. | container (off by default only; installing Docker was not executed, KI-005) |
 
 ## 2. What was tested (executed)
@@ -123,19 +125,19 @@ From [KNOWN_ISSUES.md](KNOWN_ISSUES.md) (no open High items):
   stay until reboot after a rollback or remove).
 - **Low:** KI-010 (non-systemd hosts: daemons can inherit the run lock),
   KI-012 (GitHub Actions pinned by tag), KI-013 (speech installer not
-  auto-started on DSI media), KI-014 (VM-test guests keep the relay proxy).
+  auto-started on DSI media), KI-014 (VM-test guests keep the relay proxy),
+  KI-017 (a `dsi-<iface>` file stays after `NETWORK_INTERFACE` changes).
 - **Gaps:** KI-001/002 (no physical install, no KVM), KI-003 and KI-015
   (Apple SMC), KI-005 (Compose package), KI-006 (locked password in VM-test
   media), KI-009 (verify of power/diagnostics only on real systemd), KI-011
   (USB write), KI-016 (dGPU and late external displays).
 
-41 bugs were found and fixed during development (`CHANGELOG.md`): 13 by the
-test tiers before the release-candidate build, 7 by real installations in
-QEMU (14–16, 23, 24, 29, 41; 23, 24 and 41 were in the test tooling) and 21 by
-the two audit rounds (12 and 9). Eight
-are marked Safety or Security (11, 17, 21, 25, 27, 28, 37, 40). For each audit fix,
-`TEST_RESULTS.md` says whether its regression test was shown to fail on the
-previous code.
+41 bugs were found and fixed during development (`CHANGELOG.md`): 13 by
+the test tiers before the release-candidate build, 7 by real installations
+in QEMU (14–16, 23, 24, 29, 41; 23, 24 and 41 were in the test tooling) and
+21 by the two audit rounds (12 and 9). Eight are marked Safety or Security
+(11, 17, 21, 25, 27, 28, 37, 40). For each audit fix, `TEST_RESULTS.md` says
+whether its regression test was shown to fail on the previous code.
 
 ## 6. Security considerations
 
