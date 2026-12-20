@@ -281,3 +281,33 @@ revert, which fires after 30 s and restores only ssh/firewall; `dsi confirm`
 keeps the change; local and first-boot runs arm nothing. Container tier
 11/11, bats unit 98/98, pytest 99/99 (incl. 25 new relay tests), static all
 PASS.
+
+## 2026-12-20 11:20 — QEMU tier: harness, real Debian 13.8 medium, bug 14
+
+**Changes:** `tests/virtual-machine/run-vm-tests.sh` (BIOS/UEFI installs on
+a disposable qcow2 disk with serial DSI-DISPOSABLE-TEST-DISK, first-boot,
+SSH, firewall, systemd-run revert path, reboot persistence; screenshots on
+timeout) and `tests/virtual-machine/mirror-relay.py` (loopback-only GET relay
+to deb.debian.org; 25 unit tests). New personal cloud environment
+"Debian-Server-Installer" (approved by the owner) allows `deb.debian.org`
+and `cdimage.debian.org`.
+
+**Medium:** `cdimage.debian.org` redirects ISO downloads to mirror hosts that
+are not allowed, so the official netinst was rebuilt with `jigdo-file` from
+723 pool files plus 5 installer images on deb.debian.org. Result is
+bit-identical: SHA-256 matches `SHA256SUMS`, signature good (Debian CD
+signing key, from Ubuntu's `debian-keyring`).
+
+**Bug 14 (installer, found by the first real BIOS run):** the guest sat idle
+in Debian's graphical installer. Debian's `gtk.cfg` has `default installgui`
+(read after our `dsi.cfg`) and `spkgtk.cfg` has `timeout 300` + `ontimeout`
+(speech installer auto-start), both overriding the DSI entry. `build-iso.sh`
+now comments out default/timeout/ontimeout/autoboot lines in every isolinux
+menu file except `isolinux.cfg`; the synthetic ISO models both files and the
+tests assert no competing directive remains (interactive and VM media).
+
+**Docs:** HANDOFF, PROJECT_STATUS, KNOWN_ISSUES (15 entries), TEST_RESULTS
+rewritten to match the code and the executed tests.
+
+**Next:** record BIOS run 2; UEFI run; tests/virtual-machine/README.md;
+audit pass; remaining user docs.
