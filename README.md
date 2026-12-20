@@ -7,8 +7,10 @@ dry runs. Every change is journalled and can be rolled back.
 
 > **Status: 0.9.0-rc1, release-candidate development. Not production-ready.**
 > The automated test tiers pass (static, unit, Debian 13 container, ISO
-> remastering; real Debian installs in QEMU are in progress — see
-> [`docs/TEST_RESULTS.md`](docs/TEST_RESULTS.md)). Nothing has been validated
+> remastering), and a real unattended Debian 13 installation with first-boot
+> provisioning passes in QEMU (BIOS; UEFI: see
+> [`docs/TEST_RESULTS.md`](docs/TEST_RESULTS.md)). Summary:
+> [`docs/RC_REPORT.md`](docs/RC_REPORT.md). Nothing has been validated
 > on physical hardware yet: work through
 > [`docs/HARDWARE_VALIDATION_REQUIRED.md`](docs/HARDWARE_VALIDATION_REQUIRED.md)
 > before relying on a machine.
@@ -96,7 +98,8 @@ Details: [`docs/SECURITY_MODEL.md`](docs/SECURITY_MODEL.md).
 | [`docs/MONITORING.md`](docs/MONITORING.md) | Snapshots, SMART, RAPL logger, thermal test |
 | [`docs/SECURITY_MODEL.md`](docs/SECURITY_MODEL.md) | Threat model and safeguards |
 | [`SECURITY.md`](SECURITY.md) | Reporting vulnerabilities, scope |
-| [`docs/ARCHITECTURE_DECISIONS.md`](docs/ARCHITECTURE_DECISIONS.md) | ADR-001…016 |
+| [`docs/ARCHITECTURE_DECISIONS.md`](docs/ARCHITECTURE_DECISIONS.md) | ADR-001…017 |
+| [`docs/RC_REPORT.md`](docs/RC_REPORT.md) | Release-candidate report: what works, what was tested, what is open |
 | [`docs/TEST_RESULTS.md`](docs/TEST_RESULTS.md), [`docs/KNOWN_ISSUES.md`](docs/KNOWN_ISSUES.md) | What was tested, how, and what is open |
 | [`tests/virtual-machine/README.md`](tests/virtual-machine/README.md) | QEMU installation tests |
 | [`docs/HARDWARE_VALIDATION_REQUIRED.md`](docs/HARDWARE_VALIDATION_REQUIRED.md) | Checks still needed on the physical laptops |
