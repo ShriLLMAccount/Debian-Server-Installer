@@ -435,3 +435,28 @@ no-git fallback, unverified refusal, `--no-verify` record) plus message
 checks on the existing refusal tests so each fails for its intended
 reason. The tracked-only and symlink tests were run against the previous
 copy logic and fail there. ISO suite 40/40, lint and fast tier pass.
+
+### 2026-12-20 08:25 — audit: partial rollback (was KI-008)
+
+KI-008 was filed as cosmetic. Following its consequences showed it was not:
+the automatic revert is always filtered (`--module ssh,firewall`), so after
+it the run was marked `rolled-back` and `rollback --last` skipped it; the
+newest "revertible" run was then the revert run itself. Worse, a manual
+partial rollback (e.g. `--module power`) during the confirmation window
+made the automatic revert answer "already rolled back" and leave the SSH
+and firewall changes unconfirmed in place.
+
+**Bug 27 (safety):** rollback is now recorded per module
+(`runs/<id>/rolled-back-modules`); the run becomes `partially-rolled-back`
+until every journalled module is reverted; a module is never reverted
+twice (an old backup would overwrite later changes); the automatic revert
+decides by the modules it was armed for and leaves a
+`remote-changes-reverted` marker that `dsi confirm` uses for its "came too
+late" message; `rollback --last` skips rollback runs and says so when
+nothing is left. Journal lines cut short by an interruption (empty module
+field) are skipped instead of aborting the rollback on an empty array key.
+
+Tests: state.bats (partial, no double revert, cut-off line, `--last`
+selection) and two runner.bats scenarios; all three fail on the previous
+code. Container scenario now waits for the marker and checks the
+per-module record: container tier 11/11, state+runner 39/39.

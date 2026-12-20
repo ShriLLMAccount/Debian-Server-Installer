@@ -167,6 +167,33 @@ begin() { state_begin_run "bats $BATS_TEST_NAME" 2>/dev/null; }
     [[ $(cat "$DSI_STATE_DIR/runs/$run1/status") == rolled-back ]]
 }
 
+@test "partial rollback: the rest stays revertible and no module is reverted twice" {
+    printf 'a0\n' >"$R/etc/a"
+    printf 'b0\n' >"$R/etc/b"
+    begin
+    run1=$DSI_RUN_ID
+    DSI_MODULE=moda
+    printf 'a1\n' | ensure_file /etc/a
+    DSI_MODULE=modb
+    printf 'b1\n' | ensure_file /etc/b
+    printf 'cut-off' >>"$DSI_RUN_DIR/journal.tsv" # last line of an interrupted write
+    state_end_run success
+    state_begin_run "dsi rollback $run1 moda" 2>/dev/null
+    state_rollback_run "$run1" moda 2>/dev/null
+    state_end_run success
+    [[ $(cat "$R/etc/a") == a0 && $(cat "$R/etc/b") == b1 ]]
+    [[ $(cat "$DSI_STATE_DIR/runs/$run1/status") == partially-rolled-back ]]
+    [[ $(state_last_revertible_run) == "$run1" ]] # never the rollback run itself
+    printf 'a2\n' >"$R/etc/a"                    # a later change to moda's file
+    state_begin_run "dsi rollback $run1" 2>/dev/null
+    run state_rollback_run "$run1"
+    [[ $status == 0 && $output == *"already rolled back earlier"*moda* ]]
+    state_end_run success
+    [[ $(cat "$R/etc/a") == a2 && $(cat "$R/etc/b") == b0 ]]
+    [[ $(cat "$DSI_STATE_DIR/runs/$run1/status") == rolled-back ]]
+    [[ -z $(state_last_revertible_run) ]]
+}
+
 @test "rollback refuses the current run and unknown runs" {
     begin
     run state_rollback_run "$DSI_RUN_ID"

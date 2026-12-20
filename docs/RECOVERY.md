@@ -7,15 +7,23 @@ least to the most invasive fix.
 ## Commands to know
 
 ```bash
-sudo dsi runs                       # runs with status (success, failed, interrupted, rolled-back)
+sudo dsi runs                       # runs with status (success, failed, interrupted,
+                                    #   partially-rolled-back, rolled-back)
 sudo dsi status                     # profile, recent runs, key services, first-boot result
-sudo dsi rollback --last            # revert everything the newest run changed
+sudo dsi rollback --last            # revert what is left of the newest run
 sudo dsi rollback --run ID --module ssh,firewall   # revert part of a run
 sudo dsi remove MODULE...           # restore the state before DSI managed MODULE
 sudo dsi verify                     # check what DSI manages
 journalctl -u dsi-firstboot         # first-boot provisioning log
 less /var/log/dsi/dsi-<run>.log     # per-run log
 ```
+
+`rollback --last` picks the newest run that is not yet entirely rolled
+back; rollback runs themselves are never picked. A module is reverted only
+once per run: rolling back the same run again leaves already-reverted
+modules alone, so a later `dsi apply` is not undone by an old backup. After
+an automatic revert (which covers only `ssh` and `firewall`) the run is
+`partially-rolled-back`, and `rollback --last` reverts the rest of it.
 
 ## Locked out after an SSH or firewall change
 

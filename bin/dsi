@@ -485,7 +485,8 @@ cmd_rollback() {
     while ((${#CMD_ARGS[@]} > 0)); do
         case ${CMD_ARGS[0]} in
             --last)
-                run=$(state_list_runs | awk '$2 != "rolled-back" {id=$1} END {print id}')
+                run=$(state_last_revertible_run)
+                [[ -n $run ]] || die "rollback --last: no run left to roll back (see 'dsi runs')"
                 CMD_ARGS=("${CMD_ARGS[@]:1}")
                 ;;
             --run)
@@ -530,8 +531,18 @@ cmd_rollback() {
             log_info "run $run was confirmed; nothing to revert"
             return 0
         fi
-        if [[ $(cat "$DSI_STATE_DIR/runs/$run/status" 2>/dev/null) == rolled-back ]]; then
-            log_info "run $run was already rolled back; nothing to revert"
+        local pending=0 m reverted
+        reverted=$(state_run_reverted_modules "$run")
+        if [[ -z $filter ]]; then
+            [[ $(cat "$DSI_STATE_DIR/runs/$run/status" 2>/dev/null) == rolled-back ]] || pending=1
+        else
+            for m in ${filter//,/ }; do
+                grep -qxF -- "$m" <<<"$reverted" || pending=1
+            done
+        fi
+        if ((pending == 0)); then
+            is_dry_run || : >"$DSI_STATE_DIR/runs/$run/remote-changes-reverted"
+            log_info "run $run was already rolled back${filter:+ for $filter}; nothing to revert"
             return 0
         fi
     else
@@ -542,6 +553,11 @@ cmd_rollback() {
     fi
     state_begin_run "dsi rollback $run ${filter}"
     state_rollback_run "$run" "$filter"
+    # Lets `dsi confirm` tell that the remote-access changes are already gone
+    # even when the run still has other, unreverted modules.
+    if ((if_unconfirmed == 1)) && ! is_dry_run; then
+        : >"$DSI_STATE_DIR/runs/$run/remote-changes-reverted"
+    fi
     state_end_run success
     log_ok "rollback of $run complete"
 }
@@ -575,7 +591,7 @@ cmd_confirm() {
     while read -r id st; do
         [[ -e $DSI_STATE_DIR/runs/$id/revert-scheduled ]] || continue
         [[ -e $DSI_STATE_DIR/runs/$id/confirmed ]] && continue
-        if [[ $st == rolled-back ]]; then
+        if [[ $st == rolled-back || -e $DSI_STATE_DIR/runs/$id/remote-changes-reverted ]]; then
             log_warn "run $id was already reverted before this confirmation; apply it again if you still want the change"
             : >"$DSI_STATE_DIR/runs/$id/confirmed" # report this only once
             continue

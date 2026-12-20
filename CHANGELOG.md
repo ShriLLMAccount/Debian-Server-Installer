@@ -113,3 +113,10 @@ Bugs found by the test tiers before the first release candidate:
 26. `build-iso.sh` built from an unverified ISO when `--sha256sums` was
     left out. Verification is now required unless `--no-verify` is given,
     and `BUILD-INFO` records `input_iso_verified` (audit).
+27. **Safety:** a rollback of part of a run marked the whole run as rolled
+    back. A manual partial rollback then made the automatic revert skip the
+    SSH and firewall changes it was armed for, and after an automatic
+    revert `rollback --last` chose the revert run instead of the rest of
+    the original run. Rollback is now recorded per module
+    (`partially-rolled-back`), a module is never reverted twice, and
+    `rollback --last` skips rollback runs (audit; was KI-008).

@@ -352,12 +352,24 @@ state_rollback_run() {
     [[ -f $journal ]] || die "no journal for run '$id'"
     [[ $id != "$DSI_RUN_ID" ]] || die "cannot roll back the current run"
     local -a lines=() pkgs=() dirs=()
-    local -A modules=()
+    local -A modules=() present=() reverted=() skipped=()
+    local m
+    while IFS= read -r m; do
+        [[ -n $m ]] && reverted[$m]=1
+    done < <(state_run_reverted_modules "$id")
     mapfile -t lines <"$journal"
     log_step "Rolling back run $id${filter:+ (modules: $filter)}"
     for ((i = ${#lines[@]} - 1; i >= 0; i--)); do
         IFS=$'\t' read -r ts mod action target detail <<<"${lines[$i]}"
+        [[ -n $mod ]] || continue # a line cut short by an interruption
+        present[$mod]=1
         if [[ -n $filter && ",$filter," != *",$mod,"* ]]; then
+            continue
+        fi
+        # Reverting a module twice would restore its old backups over any
+        # change made since (e.g. by a later apply).
+        if [[ -n ${reverted[$mod]:-} ]]; then
+            skipped[$mod]=1
             continue
         fi
         DSI_MODULE=$mod
@@ -381,6 +393,10 @@ state_rollback_run() {
         esac
     done
     DSI_MODULE=core
+    if ((${#skipped[@]} > 0)); then
+        log_info "already rolled back earlier, left as they are: ${!skipped[*]}"
+    fi
+    ((${#modules[@]} > 0)) || log_info "nothing left to revert in run $id"
     local d
     for d in "${dirs[@]}"; do
         if [[ -d $(dsi_path "$d") ]] && [[ -z $(ls -A "$(dsi_path "$d")") ]]; then
@@ -391,15 +407,29 @@ state_rollback_run() {
             fi
         fi
     done
-    svc_daemon_reload
-    local m
+    ((${#modules[@]} == 0)) || svc_daemon_reload
     for m in "${DSI_MODULE_ORDER[@]}"; do
         [[ -n ${modules[$m]:-} ]] || continue
         module_exec reconcile "$m" || log_warn "reconcile of $m reported a problem"
     done
     if ! is_dry_run; then
-        printf 'rolled-back\n' >"$dir/status"
-        printf 'rolled_back_by=%s\n' "$DSI_RUN_ID" >>"$dir/meta"
+        local complete=1
+        for m in "${!modules[@]}"; do
+            reverted[$m]=1
+            printf '%s\n' "$m" >>"$dir/rolled-back-modules"
+        done
+        for m in "${!present[@]}"; do
+            [[ -n ${reverted[$m]:-} ]] || complete=0
+        done
+        # Only a run with nothing left to revert counts as rolled back, so
+        # `rollback --last` and the automatic revert still find the rest.
+        if ((complete)); then
+            printf 'rolled-back\n' >"$dir/status"
+        else
+            printf 'partially-rolled-back\n' >"$dir/status"
+        fi
+        printf 'rolled_back_by=%s modules=%s\n' "$DSI_RUN_ID" "$(printf '%s\n' "${!modules[@]}" | sort | paste -sd, -)" \
+            >>"$dir/meta"
     fi
     if ((${#pkgs[@]} > 0)); then
         log_info "packages installed by that run were kept: ${pkgs[*]}"

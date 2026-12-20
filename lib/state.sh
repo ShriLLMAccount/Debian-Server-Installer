@@ -4,7 +4,9 @@
 #
 # Layout under ${DSI_STATE_DIR} (default /var/lib/dsi):
 #   runs/<run-id>/meta            key=value metadata
-#   runs/<run-id>/status          running | success | failed | interrupted | rolled-back
+#   runs/<run-id>/status          running | success | failed | interrupted |
+#                                 partially-rolled-back | rolled-back
+#   runs/<run-id>/rolled-back-modules  modules a rollback has reverted
 #   runs/<run-id>/journal.tsv     time  module  action  target  detail
 #   runs/<run-id>/backup/<path>   pre-run copy of each path changed in the run
 #   runs/<run-id>/backup/<path>.dsi-absent   path did not exist before the run
@@ -82,6 +84,30 @@ state_list_runs() {
         st=$(cat "$d/status" 2>/dev/null || echo unknown)
         printf '%s %s\n' "$id" "$st"
     done
+}
+
+# state_run_reverted_modules RUN_ID — modules of a run that a rollback has
+# already reverted, one per line. Runs rolled back before this was recorded
+# per module count as entirely reverted.
+state_run_reverted_modules() {
+    local dir=$DSI_STATE_DIR/runs/$1
+    if [[ -f $dir/rolled-back-modules ]]; then
+        sort -u "$dir/rolled-back-modules"
+    elif [[ $(cat "$dir/status" 2>/dev/null) == rolled-back && -f $dir/journal.tsv ]]; then
+        cut -f2 "$dir/journal.tsv" | sort -u
+    fi
+}
+
+# state_last_revertible_run — the newest run that still has something to
+# revert: not entirely rolled back, and not itself a rollback.
+state_last_revertible_run() {
+    local id st last=''
+    while read -r id st; do
+        [[ $st == rolled-back || $st == running ]] && continue
+        grep -q '^command=dsi rollback' "$DSI_STATE_DIR/runs/$id/meta" 2>/dev/null && continue
+        last=$id
+    done < <(state_list_runs)
+    printf '%s\n' "$last"
 }
 
 # Runs left in "running" state whose process no longer exists.

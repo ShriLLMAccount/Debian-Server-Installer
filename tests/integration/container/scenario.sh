@@ -274,10 +274,10 @@ scenario_altroot() {
     check "host /etc/hostname untouched" hasnt '^srv$' /etc/hostname
 }
 
-wait_rolled_back() { # wait_rolled_back RUN_ID SECONDS
+wait_reverted() { # wait_reverted RUN_ID SECONDS — the automatic revert has run
     local i
     for ((i = 0; i < $2; i++)); do
-        grep -q rolled-back "/var/lib/dsi/runs/$1/status" 2>/dev/null && return 0
+        [[ -e /var/lib/dsi/runs/$1/remote-changes-reverted ]] && return 0
         sleep 1
     done
     return 1
@@ -315,7 +315,9 @@ scenario_remote() {
     check "firewall applied" test -e /etc/dsi/firewall.nft
     check "automatic revert armed" test -e "/var/lib/dsi/runs/$run/revert-scheduled"
     check "operator told how to confirm" has 'dsi confirm' /tmp/r2.log
-    check "unconfirmed run is reverted after the timeout" wait_rolled_back "$run" 90
+    check "unconfirmed run is reverted after the timeout" wait_reverted "$run" 90
+    check "run status records the revert" grep -Eqx '(partially-)?rolled-back' "/var/lib/dsi/runs/$run/status"
+    check "revert recorded per module" grep -qx ssh "/var/lib/dsi/runs/$run/rolled-back-modules"
     check "sshd drop-in reverted" test ! -e /etc/ssh/sshd_config.d/20-dsi.conf
     check "firewall reverted" test ! -e /etc/dsi/firewall.nft
     check "non-risky modules not reverted" test -e /etc/mbpfan.conf
@@ -328,7 +330,7 @@ scenario_remote() {
     remote /usr/local/sbin/dsi confirm >/tmp/r4.log 2>&1
     check "confirm acknowledged" has "confirmed run $run" /tmp/r4.log
     sleep 40
-    check "confirmed run is not reverted" hasnt rolled-back "/var/lib/dsi/runs/$run/status"
+    check "confirmed run is not reverted" test ! -e "/var/lib/dsi/runs/$run/rolled-back-modules"
     check "confirmed sshd drop-in kept" test -e /etc/ssh/sshd_config.d/20-dsi.conf
 
     # Local session: no prompt, no revert. First boot: never a revert.

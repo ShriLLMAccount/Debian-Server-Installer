@@ -233,3 +233,35 @@ hold_lock() {
     [[ $status == 0 && $output == *"nothing awaiting confirmation"* ]]
     [[ $output != *"already reverted"* ]]
 }
+
+# A run of base and ssh awaiting confirmation.
+pending_run_ssh() {
+    dsi apply base ssh >/dev/null
+    id=$(ls "$R/var/lib/dsi/runs" | tail -n1)
+    echo dsi-revert-test >"$R/var/lib/dsi/runs/$id/revert-scheduled"
+}
+
+@test "automatic revert still reverts ssh after another module of the run was rolled back by hand" {
+    pending_run_ssh
+    dsi rollback --run "$id" --module base >/dev/null
+    [[ $(cat "$R/var/lib/dsi/runs/$id/status") == partially-rolled-back ]]
+    [[ -f $R/etc/ssh/sshd_config.d/dsi.conf ]]
+    run dsi --unattended rollback --run "$id" --module ssh --if-unconfirmed
+    [[ $status == 0 ]]
+    [[ ! -e $R/etc/ssh/sshd_config.d/dsi.conf ]]
+    [[ $(cat "$R/var/lib/dsi/runs/$id/status") == rolled-back ]]
+}
+
+@test "after an automatic revert, confirm says it came too late and rollback --last finishes the same run" {
+    pending_run_ssh
+    dsi --unattended rollback --run "$id" --module ssh --if-unconfirmed >/dev/null
+    [[ ! -e $R/etc/ssh/sshd_config.d/dsi.conf ]]
+    [[ $(cat "$R/etc/fake-base") == "managed by dsi" ]]
+    run dsi confirm
+    [[ $output == *"was already reverted before this confirmation"* ]]
+    run dsi rollback --last
+    [[ $status == 0 && $output == *"rollback of $id complete"* ]]
+    [[ $(cat "$R/etc/fake-base") == "pristine base" ]]
+    run dsi rollback --last
+    [[ $status != 0 && $output == *"no run left to roll back"* ]]
+}

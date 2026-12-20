@@ -43,7 +43,7 @@ sudo dsi verify                   # check the converged state (exit 1 on drift)
 
 ```bash
 sudo dsi runs                         # id, status, command
-sudo dsi rollback --last              # undo the newest run
+sudo dsi rollback --last              # undo what is left of the newest run (see RECOVERY.md)
 sudo dsi rollback --run ID [--module M,N]
 sudo dsi remove MODULE...             # back to the state before DSI managed it
 ```
