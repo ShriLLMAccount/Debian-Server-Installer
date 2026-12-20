@@ -19,6 +19,8 @@ source "$DSI_HOME/lib/config.sh"
 source "$DSI_HOME/lib/state.sh"
 # shellcheck source=../lib/system.sh
 source "$DSI_HOME/lib/system.sh"
+# shellcheck source=../lib/apt.sh
+source "$DSI_HOME/lib/apt.sh"
 # shellcheck source=../lib/hardware.sh
 source "$DSI_HOME/lib/hardware.sh"
 # shellcheck source=../lib/profile.sh

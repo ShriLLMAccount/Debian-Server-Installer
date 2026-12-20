@@ -81,7 +81,7 @@ Conflicts=tlp.service
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-ExecStart=$DSI_HOME/scripts/dsi-cpu-power apply $CPU_CONF
+ExecStart=$DSI_HELPER_DIR/dsi-cpu-power apply $CPU_CONF
 
 [Install]
 WantedBy=multi-user.target
@@ -105,6 +105,7 @@ _power_apply_tlp() {
     svc_disable dsi-cpu-power.service --now || true
     ensure_absent "$CPU_UNIT"
     ensure_absent "$CPU_CONF"
+    ensure_absent "$DSI_HELPER_DIR/dsi-cpu-power"
     ensure_absent "$WIFI_UDEV"
     svc_enable tlp.service --now || return 1
     if [[ $changed == 1 ]] && is_live_system && have_cmd tlp; then
@@ -119,14 +120,17 @@ _power_apply_native() {
     if svc_is_active tlp.service || [[ $(svc_state tlp.service) == enabled ]]; then
         log_warn "TLP is enabled on this system but POWER_TLP_ENABLE=false; DSI's CPU service conflicts with tlp.service and will not start while TLP runs"
     fi
+    install_helper dsi-cpu-power || return 1
+    local helper_changed=$DSI_LAST_CHANGED
     power_cpu_conf_render | ensure_file "$CPU_CONF" 0644 root:root
     local conf_changed=$DSI_LAST_CHANGED
+    [[ $helper_changed == 1 ]] && conf_changed=1
     power_cpu_unit_render | ensure_file "$CPU_UNIT" 0644 root:root
     [[ $DSI_LAST_CHANGED == 1 ]] && svc_daemon_reload
     svc_enable dsi-cpu-power.service || return 1
     if [[ $conf_changed == 1 ]] && is_live_system; then
-        if is_dry_run; then log_dry "apply CPU policy now ($DSI_HOME/scripts/dsi-cpu-power apply)"; else
-            run_cmd "$DSI_HOME/scripts/dsi-cpu-power" apply "$(dsi_path "$CPU_CONF")" || log_warn "CPU policy could not be fully applied"
+        if is_dry_run; then log_dry "apply CPU policy now (dsi-cpu-power apply)"; else
+            run_cmd "$(helper_path dsi-cpu-power)" apply "$(dsi_path "$CPU_CONF")" || log_warn "CPU policy could not be fully applied"
         fi
     fi
     local wifi

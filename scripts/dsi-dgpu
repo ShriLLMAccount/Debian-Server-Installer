@@ -1,0 +1,147 @@
+#!/usr/bin/env bash
+# dsi-dgpu — power the inactive discrete GPU down/up through vga_switcheroo.
+#
+# Usage: dsi-dgpu status|off|on [--config FILE]
+#
+# Only the documented vga_switcheroo power commands are used ("OFF"/"ON",
+# which act on inactive clients). Output switching ("IGD"/"DIS"/"DIGD"/
+# "DDIS") is never used, and no EFI variables are touched.
+#
+# "off" refuses when:
+#   * vga_switcheroo is unavailable (no hybrid graphics, or debugfs missing)
+#   * the discrete GPU is the active output
+#   * an external display is connected (on many laptops, including the
+#     MacBookPro11,5, external ports are reported to be wired to the dGPU)
+#     unless ALLOW_WITH_EXTERNAL_DISPLAY=true
+#   * the dGPU is under dynamic (runtime) power management: the kernel already
+#     powers it down when idle, and manual control is not offered
+set -Euo pipefail
+export LC_ALL=C
+
+ROOT=${DSI_SYSFS_ROOT:-}
+CONF=/etc/dsi/dgpu.conf
+SWITCH=$ROOT/sys/kernel/debug/vgaswitcheroo/switch
+
+log() { printf 'dsi-dgpu: %s\n' "$*" >&2; }
+die() {
+    log "ERROR: $*"
+    exit 1
+}
+
+conf_get() {
+    local key=$1 def=$2 line
+    if [[ -r $CONF ]]; then
+        while IFS= read -r line || [[ -n $line ]]; do
+            if [[ $line =~ ^${key}=([A-Za-z0-9_]+)$ ]]; then
+                printf '%s' "${BASH_REMATCH[1]}"
+                return
+            fi
+        done <"$CONF"
+    fi
+    printf '%s' "$def"
+}
+
+# Lines: "<id>:<client>:<active>:<power>:<pci>"; prints the DIS line fields.
+dis_state() {
+    local line client active power pci
+    [[ -r $SWITCH ]] || return 1
+    while IFS= read -r line; do
+        IFS=: read -r _ client active power pci <<<"$line"
+        if [[ $client == DIS ]]; then
+            printf '%s|%s|%s\n' "$active" "$power" "$pci"
+            return 0
+        fi
+    done <"$SWITCH"
+    return 1
+}
+
+external_displays() {
+    local c name st
+    for c in "$ROOT"/sys/class/drm/card*-*; do
+        [[ -e $c/status ]] || continue
+        name=${c##*/}
+        name=${name#card*-}
+        case $name in eDP* | LVDS* | DSI*) continue ;; esac
+        st=$(<"$c/status")
+        [[ $st == connected ]] && printf '%s\n' "$name"
+    done
+    return 0
+}
+
+cmd_status() {
+    local s
+    if ! s=$(dis_state); then
+        printf 'vga_switcheroo: unavailable (no hybrid graphics, iGPU hidden by firmware, or debugfs not mounted)\n'
+        return 0
+    fi
+    IFS='|' read -r active power pci <<<"$s"
+    printf 'discrete GPU %s: power=%s active=%s\n' "$pci" "$power" "$([[ $active == + ]] && echo yes || echo no)"
+    printf 'external displays connected: %s\n' "$(external_displays | paste -sd' ' - || true)"
+    printf 'config: ALLOW_WITH_EXTERNAL_DISPLAY=%s\n' "$(conf_get ALLOW_WITH_EXTERNAL_DISPLAY false)"
+}
+
+write_switch() {
+    printf '%s\n' "$1" >"$SWITCH" 2>/dev/null || die "writing '$1' to vga_switcheroo failed (kernel lockdown restricts debugfs?)"
+}
+
+cmd_off() {
+    local s active power pci ext
+    s=$(dis_state) || die "vga_switcheroo unavailable; nothing to power down"
+    IFS='|' read -r active power pci <<<"$s"
+    [[ $active == + ]] && die "the discrete GPU ($pci) is the active output; refusing to power it down"
+    case $power in
+        Off)
+            log "discrete GPU already off"
+            return 0
+            ;;
+        DynOff | DynPwr)
+            log "discrete GPU is under runtime power management ($power); the kernel powers it down when idle. Nothing to do."
+            return 0
+            ;;
+    esac
+    ext=$(external_displays | paste -sd' ' -)
+    if [[ -n $ext && $(conf_get ALLOW_WITH_EXTERNAL_DISPLAY false) != true ]]; then
+        die "external display connected ($ext); powering down the dGPU could disable it. Refusing."
+    fi
+    write_switch OFF
+    s=$(dis_state) || die "vga_switcheroo disappeared after OFF"
+    IFS='|' read -r active power pci <<<"$s"
+    [[ $power == Off ]] || die "discrete GPU still reports power=$power after OFF"
+    log "discrete GPU $pci powered down (re-enable: dsi-dgpu on)"
+}
+
+cmd_on() {
+    local s active power pci
+    s=$(dis_state) || {
+        log "vga_switcheroo unavailable; nothing to do"
+        return 0
+    }
+    IFS='|' read -r active power pci <<<"$s"
+    if [[ $power == Off ]]; then
+        write_switch ON
+        log "discrete GPU $pci powered up"
+    else
+        log "discrete GPU power=$power; nothing to do"
+    fi
+}
+
+cmd=${1:-}
+shift || true
+while (($# > 0)); do
+    case $1 in
+        --config)
+            CONF=${2:?}
+            shift 2
+            ;;
+        *) die "unknown argument $1" ;;
+    esac
+done
+case $cmd in
+    status) cmd_status ;;
+    off) cmd_off ;;
+    on) cmd_on ;;
+    *)
+        printf 'Usage: %s status|off|on [--config FILE]\n' "$0" >&2
+        exit 2
+        ;;
+esac

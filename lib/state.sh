@@ -315,8 +315,30 @@ ensure_symlink() {
 # ensure_block PATH NAME [MODE] [OWNER] < block-content
 # Manage a marked block inside a file that DSI does not own (e.g. /etc/hosts).
 # An existing file keeps its mode.
+# fs_follow_symlink PATH — print the logical path (inside the target root)
+# that PATH resolves to, so edits of e.g. /etc/default/locale -> ../locale.conf
+# go to the real file instead of replacing the link.
+fs_follow_symlink() {
+    local path=$1 hops=0 t link
+    while :; do
+        t=$(dsi_path "$path")
+        if [[ ! -L $t ]]; then
+            printf '%s' "$path"
+            return 0
+        fi
+        if ((++hops > 10)); then
+            log_error "too many levels of symbolic links at $1"
+            return 1
+        fi
+        link=$(readlink -- "$t")
+        [[ $link == /* ]] || link="$(dirname -- "$path")/$link"
+        path=$(realpath -m -s -- "$link")
+    done
+}
+
 ensure_block() {
     local path=$1 name=$2 mode=${3:-0644} owner=${4:-root:root} target begin end block line in_block=0 found=0
+    path=$(fs_follow_symlink "$path") || return 1
     target=$(dsi_path "$path")
     begin="# BEGIN DSI $name (managed by debian-server-installer; do not edit inside)"
     end="# END DSI $name"
@@ -358,6 +380,7 @@ ensure_block() {
 # line is replaced, later duplicates are dropped, commented lines are kept.
 ensure_kv() {
     local path=$1 key=$2 value=$3 mode=${4:-0644} target line done=0 out
+    path=$(fs_follow_symlink "$path") || return 1
     target=$(dsi_path "$path")
     out=$(mktemp "$(dsi_tmpdir)/kv.XXXXXX")
     if [[ -f $target ]]; then
@@ -383,6 +406,7 @@ ensure_kv() {
 # ensure_block_absent PATH NAME
 ensure_block_absent() {
     local path=$1 name=$2 target line in_block=0 found=0 mode out
+    path=$(fs_follow_symlink "$path") || return 1
     target=$(dsi_path "$path")
     [[ -f $target ]] || return 0
     out=$(mktemp "$(dsi_tmpdir)/block.XXXXXX")

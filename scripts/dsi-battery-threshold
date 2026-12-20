@@ -1,0 +1,200 @@
+#!/usr/bin/env bash
+# dsi-battery-threshold — apply kernel battery charge thresholds
+# (/sys/class/power_supply/BAT*/charge_control_{start,end}_threshold).
+#
+# Usage:
+#   dsi-battery-threshold apply   [--config FILE]   apply STOP/START from config
+#   dsi-battery-threshold restore [--originals FILE] restore recorded originals
+#   dsi-battery-threshold status
+#
+# Config (written by the battery module):  STOP=80  START=0  BATTERIES=BAT0,BAT1
+# START=0 leaves the start threshold untouched. BATTERIES empty = all batteries.
+# Writes are ordered so that start < end holds at every step, because several
+# drivers reject a write that would temporarily invert the pair.
+set -Euo pipefail
+export LC_ALL=C
+
+ROOT=${DSI_SYSFS_ROOT:-}
+CONF=/etc/dsi/battery-threshold.conf
+ORIG=/var/lib/dsi/battery/sysfs-original.env
+PS=$ROOT/sys/class/power_supply
+
+log() { printf 'dsi-battery-threshold: %s\n' "$*" >&2; }
+die() {
+    log "ERROR: $*"
+    exit 1
+}
+
+read_line() {
+    local v
+    [[ -r $1 ]] || return 1
+    IFS= read -r v <"$1" || [[ -n $v ]] || return 1
+    printf '%s' "${v%"${v##*[![:space:]]}"}"
+}
+
+conf_get() {
+    local key=$1 def=$2 line
+    if [[ -r $CONF ]]; then
+        while IFS= read -r line || [[ -n $line ]]; do
+            if [[ $line =~ ^${key}=([A-Za-z0-9_,]*)$ ]]; then
+                printf '%s' "${BASH_REMATCH[1]}"
+                return
+            fi
+        done <"$CONF"
+    fi
+    printf '%s' "$def"
+}
+
+batteries() {
+    local p want
+    want=$(conf_get BATTERIES '')
+    for p in "$PS"/*; do
+        [[ -d $p && $(read_line "$p/type" 2>/dev/null) == Battery ]] || continue
+        [[ $(read_line "$p/scope" 2>/dev/null) == Device ]] && continue
+        [[ -e $p/charge_control_end_threshold ]] || continue
+        if [[ -n $want && ",$want," != *",${p##*/},"* ]]; then continue; fi
+        printf '%s\n' "${p##*/}"
+    done
+}
+
+write_attr() {
+    local bat=$1 which=$2 val=$3 f cur
+    f=$PS/$bat/charge_control_${which}_threshold
+    [[ -e $f ]] || return 0
+    cur=$(read_line "$f") || cur=''
+    [[ $cur == "$val" ]] && return 0
+    if printf '%s\n' "$val" >"$f" 2>/dev/null; then
+        log "$bat: ${which} threshold $cur -> $val"
+    else
+        log "$bat: kernel rejected ${which} threshold $val (current $cur)"
+        return 1
+    fi
+}
+
+# set_pair BAT END [START] — START empty = leave the start threshold alone.
+# Orders the writes so that start < end holds at every step.
+set_pair() {
+    local bat=$1 stop=$2 start=${3:-} cur_start rc=0 got
+    if [[ -n $start && -e $PS/$bat/charge_control_start_threshold ]]; then
+        cur_start=$(read_line "$PS/$bat/charge_control_start_threshold") || cur_start=''
+        # Lowering the end to or below the current start: move start first.
+        if [[ $cur_start =~ ^[0-9]+$ ]] && ((stop <= cur_start)); then
+            write_attr "$bat" start "$start" || rc=1
+            write_attr "$bat" end "$stop" || rc=1
+        else
+            write_attr "$bat" end "$stop" || rc=1
+            write_attr "$bat" start "$start" || rc=1
+        fi
+    else
+        write_attr "$bat" end "$stop" || rc=1
+    fi
+    got=$(read_line "$PS/$bat/charge_control_end_threshold") || got=''
+    if [[ $got != "$stop" ]]; then
+        log "$bat: end threshold reads back '$got' (requested $stop); the firmware may only accept specific values"
+        rc=1
+    fi
+    return "$rc"
+}
+
+save_originals() {
+    local bat s e
+    [[ -e $ORIG ]] && return 0
+    mkdir -p "$(dirname "$ORIG")"
+    {
+        printf '# Original thresholds recorded before the first DSI change\n'
+        for bat in $(batteries); do
+            e=$(read_line "$PS/$bat/charge_control_end_threshold") || e=''
+            s=$(read_line "$PS/$bat/charge_control_start_threshold" 2>/dev/null) || s=''
+            printf '%s_end=%s\n%s_start=%s\n' "$bat" "$e" "$bat" "$s"
+        done
+    } >"$ORIG.tmp" && mv -f "$ORIG.tmp" "$ORIG"
+}
+
+cmd_apply() {
+    local stop start bat rc=0 any=0
+    stop=$(conf_get STOP 100)
+    start=$(conf_get START 0)
+    if ! [[ $stop =~ ^[0-9]+$ ]] || ((stop < 1 || stop > 100)); then
+        die "invalid STOP '$stop'"
+    fi
+    if ! [[ $start =~ ^[0-9]+$ ]] || ((start >= stop)); then
+        die "invalid START '$start' (must be below STOP)"
+    fi
+    save_originals
+    for bat in $(batteries); do
+        any=1
+        if ((start > 0)); then
+            set_pair "$bat" "$stop" "$start" || rc=1
+        else
+            set_pair "$bat" "$stop" || rc=1
+        fi
+    done
+    ((any)) || {
+        log "no battery exposes charge_control_end_threshold; nothing to do"
+        return 0
+    }
+    return "$rc"
+}
+
+cmd_restore() {
+    local line bat rc=0 e s
+    local -A ends=() starts=()
+    [[ -r $ORIG ]] || {
+        log "no recorded originals ($ORIG); leaving thresholds as they are"
+        return 0
+    }
+    while IFS= read -r line; do
+        if [[ $line =~ ^([A-Za-z0-9_]+)_end=([0-9]+)$ ]]; then
+            ends[${BASH_REMATCH[1]}]=${BASH_REMATCH[2]}
+        elif [[ $line =~ ^([A-Za-z0-9_]+)_start=([0-9]+)$ ]]; then
+            starts[${BASH_REMATCH[1]}]=${BASH_REMATCH[2]}
+        fi
+    done <"$ORIG"
+    for bat in "${!ends[@]}"; do
+        [[ -e $PS/$bat/charge_control_end_threshold ]] || {
+            log "$bat: no longer present; skipped"
+            continue
+        }
+        e=${ends[$bat]}
+        s=${starts[$bat]:-}
+        set_pair "$bat" "$e" "$s" || rc=1
+    done
+    return "$rc"
+}
+
+cmd_status() {
+    local bat
+    printf 'config: STOP=%s START=%s BATTERIES=%s\n' "$(conf_get STOP '?')" "$(conf_get START '?')" "$(conf_get BATTERIES '')"
+    for bat in $(batteries); do
+        printf '%s: end=%s start=%s capacity=%s%% status=%s\n' "$bat" \
+            "$(read_line "$PS/$bat/charge_control_end_threshold" || echo '?')" \
+            "$(read_line "$PS/$bat/charge_control_start_threshold" 2>/dev/null || echo '-')" \
+            "$(read_line "$PS/$bat/capacity" 2>/dev/null || echo '?')" \
+            "$(read_line "$PS/$bat/status" 2>/dev/null || echo '?')"
+    done
+}
+
+cmd=${1:-}
+shift || true
+while (($# > 0)); do
+    case $1 in
+        --config)
+            CONF=${2:?}
+            shift 2
+            ;;
+        --originals)
+            ORIG=${2:?}
+            shift 2
+            ;;
+        *) die "unknown argument $1" ;;
+    esac
+done
+case $cmd in
+    apply) cmd_apply ;;
+    restore) cmd_restore ;;
+    status) cmd_status ;;
+    *)
+        printf 'Usage: %s apply|restore|status [--config FILE] [--originals FILE]\n' "$0" >&2
+        exit 2
+        ;;
+esac

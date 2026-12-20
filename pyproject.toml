@@ -1,0 +1,32 @@
+# Tooling configuration only; DSI's Python tools use the standard library and
+# are installed by the provisioning modules, not with pip.
+[project]
+name = "dsi-tools"
+version = "0.9.0rc1"
+requires-python = ">=3.11"
+description = "Debian Server Installer monitoring and diagnostics tools"
+license = { text = "MIT" }
+
+[tool.black]
+line-length = 120
+target-version = ["py311"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+extend-include = ["bin/dsi-sysmon", "bin/dsi-rapl-logger", "bin/dsi-power-summary", "bin/dsi-thermal-test"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B", "UP", "I", "SIM", "S", "PL"]
+ignore = [
+    "S603", "S607",     # subprocess with fixed argument lists is intended
+    "PLR0911", "PLR0912", "PLR0913", "PLR0915", "PLR2004",
+    "PLW0603",
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S108", "PLC0415", "SIM115", "SIM105", "PLR0917", "E501"]
+"python/dsi/*.py" = ["PLC0415"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests/python"]

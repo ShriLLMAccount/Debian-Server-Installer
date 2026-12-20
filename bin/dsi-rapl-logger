@@ -1,0 +1,15 @@
+#!/usr/bin/python3 -I
+"""Entry point for dsi-rapl-logger (see python/dsi/rapl_logger.py)."""
+
+import os
+import sys
+
+_here = os.path.dirname(os.path.realpath(__file__))
+for _cand in (os.path.join(_here, "python"), os.path.join(_here, "..", "python")):
+    if os.path.isfile(os.path.join(_cand, "dsi", "__init__.py")):
+        sys.path.insert(0, os.path.abspath(_cand))
+        break
+
+from dsi.rapl_logger import main  # noqa: E402
+
+sys.exit(main())

@@ -92,3 +92,41 @@ fixtures (static + unit-mocked tier only). Firewall renderings validated with
 real `nft -c` (4 configurations).
 
 **Remaining in task 3:** battery, gpu, monitoring, diagnostics, containers.
+
+## 2026-12-20 05:00 — Task 3 (completed) and Task 4: Python tools (completed)
+
+**Changes made:** modules `battery` (kernel thresholds via
+`scripts/dsi-battery-threshold`; Apple SMC path via the guarded wrapper, gcc
+build of the checksum-verified vendored source), `gpu` (report; opt-in
+vga_switcheroo power-down via `scripts/dsi-dgpu`, refusals skip instead of
+aborting), `monitoring` (sysmon timer, RAPL logger, smartd only with
+SMART-capable disks), `diagnostics` (stress-ng + config; never runs a test),
+`containers` (Debian docker.io/docker-compose or Docker CE with pinned key;
+daemon.json only when absent/DSI-owned; docker-group warning).
+`lib/apt.sh` (verified third-party repos, no duplicate sources),
+`install_helper`/`install_python_tools`/`render_template` (ADR-015),
+`services/` templates, `fs_follow_symlink` for in-place edits.
+Python package `python/dsi/` (sensors, rapl, rapl_logger, power_summary,
+thermal_stress, sysmon) with entry points in `bin/`. MacBook profile now uses
+`BATTERY_METHOD=auto` (kernel threshold first, SMC only with opt-in).
+
+**Tests executed:**
+- `tests/unit/apple_smc_wrapper.bats`: 16/16 pass (unit-mocked).
+- `tests/python`: 74/74 pass (unit-mocked; one container-tier test runs real
+  stress-ng for 12 s against simulated sensors and checks no worker survives).
+- ShellCheck clean; ruff + black clean; dry-run `plan` of all modules on five
+  simulated machines (only host-specific refusals: Docker CE already installed
+  on this Ubuntu container).
+
+**Bugs found and fixed:** minute attribution at exact minute boundaries
+created empty rows; battery restore wrote end before start (rejected by
+drivers when lowering); missing modules were reported as "skipped"; editing
+`/etc/default/locale` through a symlink was refused; units referenced the
+checkout path.
+
+**Known limitations:** SMC sysfs read path (`key_at_index`) cannot be
+simulated with static fixtures; Debian `docker-compose` packaging in trixie
+and the Tailscale/Docker key fingerprints need verification on a networked
+Debian host (both fail closed on mismatch).
+
+**Next:** installer (task 5), then bash unit/integration tests and CI (task 6).

@@ -1,0 +1,11 @@
+# Managed by debian-server-installer (monitoring module).
+[Unit]
+Description=DSI monitoring snapshot every @INTERVAL@ minutes
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=@INTERVAL@min
+AccuracySec=30s
+
+[Install]
+WantedBy=timers.target

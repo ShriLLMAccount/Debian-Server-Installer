@@ -129,12 +129,19 @@ and `gpu` modules:
 | Turbo/boost | TLP (`CPU_BOOST_ON_AC/BAT`) | `dsi-cpu-power.service` |
 | CPU governor / EPP | TLP | `dsi-cpu-power.service` (only if configured) |
 | PCIe ASPM / runtime PM, USB autosuspend, Wi-Fi power save | TLP | kernel defaults (untouched) |
-| sysfs battery thresholds | TLP (`START/STOP_CHARGE_THRESH_BAT*`) | `dsi-battery-threshold.service` |
+| sysfs battery thresholds | `dsi-battery-threshold.service` (TLP thresholds left unset) | `dsi-battery-threshold.service` |
 | Apple SMC `BCLM`/`BFCL` | `dsi-apple-smc-charge-limit.service` (TLP has no SMC support) | same |
 | Fans (Apple) | `mbpfan` | `mbpfan` |
 | Discrete GPU power | `dsi-dgpu.service` (TLP `RUNTIME_PM_DRIVER_DENYLIST` keeps `radeon`/`amdgpu`/`nouveau`) | same |
 
 PowerTOP is **diagnostics only**; `--auto-tune` is never run.
+
+*Revision (task 3):* kernel battery thresholds are owned by
+`dsi-battery-threshold.service` in both columns. TLP maps its
+`START/STOP_CHARGE_THRESH_BAT0/1` settings to battery names through
+vendor-specific plugins, while the kernel interface DSI uses is generic; TLP
+leaves thresholds untouched when they are not configured, so a single native
+owner is simpler and testable. Writes are ordered so start < end always holds.
 `power-profiles-daemon` and `laptop-mode-tools` are detected and reported as
 conflicts.
 
@@ -250,3 +257,28 @@ Every test result in `docs/TEST_RESULTS.md` is labelled as one of:
 Docker, packages and systemd stubbed), `vm-proxy` (real systemd VM of a
 Debian-family distribution other than Debian 13), `vm-debian` (real Debian 13
 install in QEMU), or `physical` (real hardware — none performed by the agent).
+
+---
+
+## ADR-015 — Shared program files and service templates
+
+**Context.** The Python tools (`dsi-sysmon`, `dsi-rapl-logger`,
+`dsi-power-summary`, `dsi-thermal-test`) are used by more than one module.
+Journalling them per module would let `dsi remove monitoring` delete files
+that `diagnostics` still needs. Units also must not reference the location of
+the repository checkout (which may move, and is wrong under `--root`).
+
+**Decision.**
+- Helpers used by one module's unit (`dsi-cpu-power`, `dsi-battery-threshold`,
+  `dsi-apple-smc-charge-limit`, `dsi-dgpu`) are copied to `/usr/local/lib/dsi/`
+  with `install_helper` and journalled to that module.
+- The shared Python package and its entry points are installed as *program
+  files* (`install_python_tools`): written atomically when different, not
+  journalled, kept on rollback/remove like packages, linked from
+  `/usr/local/sbin`. Remove `/usr/local/lib/dsi` to uninstall them.
+- DSI's own long-running services (`dsi-sysmon.service/.timer`,
+  `dsi-rapl-logger.service`) are kept as reviewable templates in `services/`
+  and rendered with `render_template` (plain `@KEY@` substitution of
+  schema-validated values). Short hardware-control oneshot units stay inline
+  in their modules.
+

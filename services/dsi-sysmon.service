@@ -1,0 +1,32 @@
+# Managed by debian-server-installer (monitoring module).
+# One monitoring snapshot (temperatures, fans, battery, memory, disks, SMART,
+# uptime, latest RAPL record). Runs as root only because smartctl needs raw
+# disk access; everything else is read-only.
+[Unit]
+Description=DSI monitoring snapshot
+After=local-fs.target
+
+[Service]
+Type=oneshot
+ExecStart=@HELPER_DIR@/dsi-sysmon snapshot --config @CONF@
+Nice=10
+IOSchedulingClass=idle
+ProtectSystem=strict
+ReadWritePaths=@DATA_DIR@
+ProtectHome=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=CAP_SYS_RAWIO CAP_SYS_ADMIN
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native

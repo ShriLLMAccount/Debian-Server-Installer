@@ -18,6 +18,103 @@ DSI_MODULE_ORDER=(base networking ssh firewall updates tailscale headless power 
 # Exit status used by a module subshell to report "skipped".
 DSI_RC_SKIPPED=3
 
+# Helpers referenced by systemd units are copied here so that units never
+# depend on where the repository checkout lives (and work under --root).
+DSI_HELPER_DIR=/usr/local/lib/dsi
+
+# install_helper NAME — install scripts/NAME as $DSI_HELPER_DIR/NAME (0755).
+install_helper() {
+    local name=$1
+    [[ -f $DSI_HOME/scripts/$name ]] || {
+        log_error "helper scripts/$name is missing from $DSI_HOME"
+        return 1
+    }
+    ensure_file "$DSI_HELPER_DIR/$name" 0755 root:root <"$DSI_HOME/scripts/$name"
+}
+
+# helper_path NAME — the helper's path as seen from this process (honours --root).
+helper_path() { dsi_path "$DSI_HELPER_DIR/$1"; }
+
+# DSI's Python tools are shared by several modules (monitoring, diagnostics),
+# so they are installed as program files, like a package: written atomically
+# when they differ, not journalled per module, and kept on rollback/remove
+# (ADR-015). Layout: $DSI_HELPER_DIR/python/dsi/*.py and entry points
+# $DSI_HELPER_DIR/<tool>, linked from /usr/local/sbin/<tool>.
+DSI_PY_TOOLS=(dsi-sysmon dsi-rapl-logger dsi-power-summary dsi-thermal-test)
+
+_install_program_file() {
+    local src=$1 dest=$2 mode=$3 target tmp
+    target=$(dsi_path "$dest")
+    if [[ -f $target && ! -L $target ]] && cmp -s -- "$src" "$target" &&
+        [[ $(stat -c '%a' "$target") == "${mode#0}" ]]; then
+        return 0
+    fi
+    if is_dry_run; then
+        log_dry "install program file $dest"
+        mark_changed
+        return 0
+    fi
+    mkdir -p -- "$(dirname "$target")"
+    tmp=$(mktemp "$(dirname "$target")/.dsi-new.XXXXXX")
+    cat -- "$src" >"$tmp"
+    chmod "$mode" "$tmp"
+    mv -f -- "$tmp" "$target"
+    log_change "installed $dest"
+    mark_changed
+}
+
+install_python_tools() {
+    local f t changed=0
+    for f in "$DSI_HOME"/python/dsi/*.py; do
+        DSI_LAST_CHANGED=0
+        _install_program_file "$f" "$DSI_HELPER_DIR/python/dsi/${f##*/}" 0644
+        [[ $DSI_LAST_CHANGED == 1 ]] && changed=1
+    done
+    for t in "${DSI_PY_TOOLS[@]}"; do
+        DSI_LAST_CHANGED=0
+        _install_program_file "$DSI_HOME/bin/$t" "$DSI_HELPER_DIR/$t" 0755
+        [[ $DSI_LAST_CHANGED == 1 ]] && changed=1
+        local link
+        link=$(dsi_path "/usr/local/sbin/$t")
+        if [[ $(readlink "$link" 2>/dev/null) != "$DSI_HELPER_DIR/$t" ]]; then
+            if [[ -e $link && ! -L $link ]]; then
+                log_warn "/usr/local/sbin/$t exists and is not a link; not replacing it"
+            elif is_dry_run; then
+                log_dry "link /usr/local/sbin/$t -> $DSI_HELPER_DIR/$t"
+                changed=1
+            else
+                mkdir -p -- "$(dirname "$link")"
+                ln -sfn -- "$DSI_HELPER_DIR/$t" "$link"
+                log_change "linked /usr/local/sbin/$t"
+                changed=1
+            fi
+        fi
+    done
+    DSI_LAST_CHANGED=$changed
+}
+
+# render_template FILE [KEY VALUE]... — print services/FILE with @KEY@
+# replaced by VALUE (plain string replacement; values are schema-validated).
+render_template() {
+    local file=$DSI_HOME/services/$1 text k v
+    shift
+    [[ -f $file ]] || {
+        log_error "missing template services/${file##*/}"
+        return 1
+    }
+    text=$(<"$file")
+    while (($# >= 2)); do
+        k=$1 v=$2
+        shift 2
+        text=${text//@"$k"@/"$v"}
+    done
+    if [[ $text =~ @[A-Z_]+@ ]]; then
+        log_error "template ${file##*/} has an unreplaced placeholder ${BASH_REMATCH[0]}"
+        return 1
+    fi
+    printf '%s\n' "$text"
+}
+
 module_list() { printf '%s\n' "${DSI_MODULE_ORDER[@]}"; }
 
 module_exists() {

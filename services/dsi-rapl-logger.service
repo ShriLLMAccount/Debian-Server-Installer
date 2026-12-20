@@ -1,0 +1,43 @@
+# Managed by debian-server-installer (monitoring module).
+# Logs CPU energy from the kernel RAPL powercap interface. These values are
+# CPU package/core/uncore/DRAM energy as estimated by the processor, NOT wall
+# (AC adapter) power. energy_uj is readable only by root since the 2020
+# PLATYPUS mitigation, so the service runs as root with no capabilities and
+# a read-only view of the system apart from its data directory.
+[Unit]
+Description=DSI RAPL CPU energy logger (CPU energy, not wall power)
+After=local-fs.target
+ConditionPathIsDirectory=/sys/class/powercap
+
+[Service]
+Type=simple
+ExecStart=@HELPER_DIR@/dsi-rapl-logger run --config @CONF@
+Restart=on-failure
+RestartSec=30
+Nice=5
+ProtectSystem=strict
+ReadWritePaths=@RAPL_DATA_DIR@
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+
+[Install]
+WantedBy=multi-user.target
